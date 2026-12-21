@@ -126,6 +126,8 @@ type FooterLayoutProps = {
   history?: () => Prompt[]
   clipboard?: Pick<ClipboardService, "read">
   onSubmit: (input: Prompt) => boolean | Promise<boolean>
+  /** A prompt is about to be sent and emptied. */
+  onSending?: () => void
   onPermissionReply: (input: PermissionReply) => void | Promise<void>
   onFormReply: (input: FormReply) => void | Promise<void>
   onFormCancel: (input: FormCancel) => void | Promise<void>
@@ -434,6 +436,7 @@ export function FooterLayout(props: FooterLayoutProps) {
     queuedPrompts: queue,
     onQueuedPromptSteer: (inboxID) => queuedPromptAction("steer", inboxID),
     onSubmit: props.onSubmit,
+    onSending: props.onSending,
     onCycle: props.onCycle,
     onInterrupt: props.onInterrupt,
     onEditorOpen: props.onEditorOpen,

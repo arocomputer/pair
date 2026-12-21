@@ -123,6 +123,8 @@ type PromptInput = {
   queuedPrompts: Accessor<QueuedPrompt[]>
   onQueuedPromptSteer: (inboxID: string) => Promise<boolean>
   onSubmit: (input: Prompt) => boolean | Promise<boolean>
+  /** The prompt is about to be sent and emptied. */
+  onSending?: () => void
   onCycle: () => void
   onInterrupt: () => boolean
   onEditorOpen: (input: { value: string }) => Promise<string | undefined>
@@ -1447,6 +1449,7 @@ export function createPromptState(input: PromptInput): PromptState {
     const shellMode = next.mode === "shell"
 
     submitting = true
+    input.onSending?.()
     resetDraft()
     queueMicrotask(async () => {
       try {
