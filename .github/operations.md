@@ -34,4 +34,5 @@ With the first release, also add Pair to the table in the tap's README and repla
   write access, set the private half with `gh secret set TAP_KEY --env Release`, and delete the old key.
 - **Actions policies:** `pull_request_target` is allowed only in `triage.yml` and `updates.yml`, which never run code
   from a pull request.
-- **Rulesets:** in `.github/rulesets/`; `check.sh` compares them with GitHub.
+- **Rulesets:** `dev` is protected by `.github/rulesets/dev.json`; `check.sh` compares it with GitHub. Release tags are
+  protected by the organisation's own ruleset.
