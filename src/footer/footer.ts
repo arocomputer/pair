@@ -179,6 +179,8 @@ export class Footer implements FooterApi {
   // Rows printed in this tick, which the footer may give back.
   private freed = 0
   private settling = false
+  // A prompt of several rows is being sent and still has them.
+  private sent = false
   // The width the chat was printed at.
   private width: number
   private pending = false
@@ -428,6 +430,7 @@ export class Footer implements FooterApi {
               miniSettings: footer.miniSettings,
               history: footer.history,
               onSubmit: footer.handlePrompt,
+              onSending: footer.handleSending,
               onPermissionReply: footer.handlePermissionReply,
               onFormReply: footer.handleFormReply,
               onFormCancel: footer.handleFormCancel,
@@ -940,6 +943,10 @@ export class Footer implements FooterApi {
       return
     }
 
+    // A prompt of several rows that was sent keeps them until it is printed as a message. Without that the footer
+    // moves up as the prompt empties and back down as the message lands.
+    if (this.printer && this.sent && rows < this.rows) this.kept += this.rows - rows
+    this.sent = false
     this.rows = rows
     if (this.view().type === "prompt") {
       this.applyHeight()
@@ -974,6 +981,10 @@ export class Footer implements FooterApi {
     }
 
     return true
+  }
+
+  private handleSending = (): void => {
+    this.sent = this.rows > TEXTAREA_MIN_ROWS
   }
 
   private handlePermissionReply = async (input: PermissionReply): Promise<void> => {
