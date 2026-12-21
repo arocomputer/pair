@@ -1,0 +1,34 @@
+preload = ["@opentui/solid/preload"]
+
+[test]
+preload = ["@opentui/solid/preload", "./test/preload.ts"]
+
+# bun lint: Bun's default and correctness rules.
+[lint.rules]
+# Bun types `expect().rejects` as if it returned nothing, but it must be awaited.
+"@typescript-eslint/await-thenable" = "off"
+# Pair reads and writes terminal escape codes.
+"no-control-regex" = "off"
+# Reading a SolidJS signal on a line of its own subscribes to it.
+"@typescript-eslint/no-unused-expressions" = "off"
+# The footer hands itself to the layout under another name, which these two misread.
+"@typescript-eslint/no-unused-private-class-members" = "off"
+"@typescript-eslint/no-this-alias" = "off"
+# Listeners remove themselves while they are being called, so the list is copied first.
+"unicorn/no-useless-spread" = "off"
+# Wrong here: these are plain functions, plain objects and deliberate single characters.
+"@typescript-eslint/unbound-method" = "off"
+"@typescript-eslint/no-misused-spread" = "off"
+"@typescript-eslint/no-base-to-string" = "off"
+"promise/no-callback-in-promise" = "off"
+# A setting being edited can hold anything the user wrote in cli.json.
+"@typescript-eslint/no-explicit-any" = "off"
+# Two tests crash Bun inside OpenTUI and wait for its fix.
+"bun:test/no-disabled-tests" = "off"
+
+[lint.categories]
+correctness = "error"
+
+[fmt]
+printWidth = 120
+semi = false

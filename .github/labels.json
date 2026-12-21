@@ -1,0 +1,28 @@
+{
+  "areas": {
+    "cli": {
+      "description": "The pair command, its flags and the connection to OpenCode",
+      "paths": ["src/cli.ts", "src/cli/**"]
+    },
+    "transcript": {
+      "description": "Printing, replaying and resizing the chat",
+      "paths": ["src/mini/scrollback*", "src/mini/stream*", "src/mini/replay.ts", "src/mini/entry.body.ts", "src/mini/summary.ts", "src/mini/tool.ts"]
+    },
+    "prompt": {
+      "description": "The prompt, menus, forms and permissions below the chat",
+      "paths": ["src/mini/footer*", "src/mini/prompt*", "src/mini/form.ts", "src/mini/permission.ts", "src/prompt/**"]
+    },
+    "theme": {
+      "description": "Colours and themes",
+      "paths": ["src/theme/**", "src/mini/theme.ts"]
+    },
+    "upstream": {
+      "description": "Changes brought over from OpenCode",
+      "paths": ["UPSTREAM.md", "patches/**"]
+    }
+  },
+  "platforms": ["macOS", "Linux"],
+  "paths": {
+    "security": ["src/cli/server.ts", "SECURITY.md"]
+  }
+}

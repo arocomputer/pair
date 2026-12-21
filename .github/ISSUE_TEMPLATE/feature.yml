@@ -1,0 +1,24 @@
+name: Feature idea
+description: Suggest something Pair should do.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem should Pair solve?
+      description: Describe what you are doing and what gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a useful result look like?
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: The part this is about, if you know. It labels the issue.
+      options:
+        - cli
+        - transcript
+        - prompt
+        - theme

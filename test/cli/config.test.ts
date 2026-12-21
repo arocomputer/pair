@@ -1,0 +1,57 @@
+import { expect, test } from "bun:test"
+import { lstat, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { openConfig } from "../../src/cli/config"
+
+async function withConfig(
+  text: string | undefined,
+  run: (file: string, config: ReturnType<typeof openConfig>) => Promise<void>,
+) {
+  const dir = await mkdtemp(path.join(tmpdir(), "mini-config-"))
+  const file = path.join(dir, "cli.json")
+  try {
+    if (text !== undefined) await writeFile(file, text)
+    await run(file, openConfig({ config: dir, state: dir }))
+  } finally {
+    await rm(dir, { recursive: true })
+  }
+}
+
+test("an update keeps comments and every setting it did not change", () =>
+  withConfig('{\n  // my theme\n  "theme": { "name": "nord" },\n  "future": 1\n}\n', async (file, config) => {
+    await config.update((draft) => {
+      draft.mini = { ...draft.mini, replay: false }
+    })
+    const text = await readFile(file, "utf8")
+    expect(text).toContain("// my theme")
+    expect(text).toContain('"future": 1')
+    expect((await config.get()).mini?.replay).toBe(false)
+    expect((await config.get()).theme?.name).toBe("nord")
+  }))
+
+test("a broken file is reported and left as it is", () =>
+  withConfig('{ "theme": ', async (file, config) => {
+    await expect(config.get()).rejects.toThrow("Invalid settings")
+    await expect(config.update(() => {})).rejects.toThrow("Invalid settings")
+    expect(await readFile(file, "utf8")).toBe('{ "theme": ')
+  }))
+
+test("an update creates the file when there is none", () =>
+  withConfig(undefined, async (file, config) => {
+    await config.update((draft) => {
+      draft.mini = { replay: false }
+    })
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ mini: { replay: false } })
+  }))
+
+test("an update writes through a link and keeps it", () =>
+  withConfig("{}", async (file, config) => {
+    await rename(file, `${file}.dotfiles`)
+    await symlink(`${file}.dotfiles`, file)
+    await config.update((draft) => {
+      draft.mini = { replay: false }
+    })
+    expect((await lstat(file)).isSymbolicLink()).toBe(true)
+    expect(JSON.parse(await readFile(`${file}.dotfiles`, "utf8"))).toEqual({ mini: { replay: false } })
+  }))
