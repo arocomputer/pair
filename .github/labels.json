@@ -6,15 +6,15 @@
     },
     "transcript": {
       "description": "Printing, replaying and resizing the chat",
-      "paths": ["src/mini/scrollback*", "src/mini/stream*", "src/mini/replay.ts", "src/mini/entry.body.ts", "src/mini/summary.ts", "src/mini/tool.ts"]
+      "paths": ["src/transcript/**", "src/stream/**", "src/chat/step.ts", "src/chat/tool.ts", "src/chat/summary.ts"]
     },
     "prompt": {
       "description": "The prompt, menus, forms and permissions below the chat",
-      "paths": ["src/mini/footer*", "src/mini/prompt*", "src/mini/form.ts", "src/mini/permission.ts", "src/prompt/**"]
+      "paths": ["src/footer/**", "src/prompt/**", "src/chat/prompt.ts", "src/chat/form.ts", "src/chat/permission.ts"]
     },
     "theme": {
       "description": "Colours and themes",
-      "paths": ["src/theme/**", "src/mini/theme.ts"]
+      "paths": ["src/theme/**", "src/chat/theme.ts"]
     },
     "upstream": {
       "description": "Changes brought over from OpenCode",

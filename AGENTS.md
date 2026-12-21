@@ -13,9 +13,11 @@ A terminal interface for OpenCode. It is a client: models, tools and sessions be
 
 `./x help` lists the rest. CI runs the same commands.
 
-- `src/cli.ts` and `src/cli/` start Pair and connect to the server. `src/mini/` is the interface; start at `runtime.ts`.
-- The rest of `src/` is what the interface uses: `prompt/` edits prompts, `theme/` has the colours, `config/` reads
-  `cli.json`. It started as OpenCode's code; `UPSTREAM.md` says how to bring over their changes.
+- `src/` is in layers, lowest first: `base`, `config`, `theme`, `prompt`, `context`, `ui`, `component`, `chat`,
+  `transcript`, `stream`, `footer`, `runtime`, `cli`. A file imports from its own layer and the ones before it.
+  [The source map](src/README.md) says what each holds; start reading at `src/runtime/runtime.ts`.
+- `test/` has the same folders, and `test/rules.test.ts` checks the layers, the names and the opening comments.
+- Most of it started as OpenCode's code; `UPSTREAM.md` says how to bring over their changes.
 - Pair must never stop or replace a running OpenCode service.
 - `cli.json` is shared with OpenCode. Change only the values the user changed.
 - Fewest moving parts. One focused test per behaviour, and no real model or network in tests.
@@ -26,14 +28,14 @@ A terminal interface for OpenCode. It is a client: models, tools and sessions be
 
 ## Naming
 
-- Files are one lowercase word for what they are. When a part has several, put its name first and a dot between:
-  `footer.ts`, `footer.prompt.tsx`. No dashes. Theme files are the exception: their names are the theme names people set.
+- Files and folders are one lowercase word for what they are, and `.test` is the only suffix: `footer/prompt.tsx`,
+  `test/footer/prompt.test.tsx`. A folder's main file has the folder's name: `footer/footer.ts`. Theme files are the
+  exception: their names are the theme names people set.
 - Name things for what they are, without the program's name: `Prompt`, not `MiniPrompt`. Let the file say the rest.
 - Keep names that are OpenCode's contract: `cli.json` settings, key binding ids, API fields.
 - Open each file with a comment on what it's for, in plain words. Comment a function when its name doesn't say it all.
 - Pair is built on OpenCode and says so: updating, installing and the server are OpenCode's. The program itself is Pair:
-  the command, the terminal title, `/exit`, the reject box and the mark in `src/logo.ts`.
-- `src/mini/` keeps its name because it is OpenCode's `mini` folder, which `UPSTREAM.md` maps file by file.
+  the command, the terminal title, `/exit`, the reject box and the mark in `src/base/logo.ts`.
 
 ## Design
 

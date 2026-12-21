@@ -3,7 +3,7 @@ import { parseColor, RGBA, type ColorInput } from "@opentui/core"
 import { onAnimationTick, useRenderer } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { motionFrame, type Motion } from "../ui/motion"
-import "./spinner.renderable"
+import "./dots"
 
 export function Spinner(props: {
   animation: Motion

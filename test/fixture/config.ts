@@ -1,4 +1,4 @@
-import { resolve, type Info, type Resolved } from "../../src/config"
+import { resolve, type Info, type Resolved } from "../../src/config/settings"
 import { Keybind } from "../../src/config/keybind"
 
 type ResolvedInput = Omit<Info, "attention" | "keybinds" | "leader"> & {

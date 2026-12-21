@@ -5,8 +5,8 @@ import { execFile, spawn } from "node:child_process"
 import { readFile, realpath } from "node:fs/promises"
 import path from "node:path"
 import { promisify, stripVTControlCharacters } from "node:util"
-import type { UpdateNotice, Updater } from "../mini/types"
-import { readJson, writeJsonAtomic } from "../util/persistence"
+import type { UpdateNotice, Updater } from "../chat/types"
+import { readJson, writeJsonAtomic } from "../base/persistence"
 import { readVersion } from "./startup"
 
 /** `restart` is for the shared background service. A private server ends with Pair, so the update waits for the next. */

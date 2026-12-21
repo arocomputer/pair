@@ -1,3 +1,4 @@
+// Turn the terminal's palette numbers into colours.
 import { RGBA } from "@opentui/core"
 
 export function ansiToRgba(code: number): RGBA {

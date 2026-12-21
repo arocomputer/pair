@@ -1,7 +1,7 @@
 // Find the session to open, or create it.
 import type { LocationGetOutput, ModelRef, OpenCodeClient, SessionInfo } from "@opencode/client/promise"
 import { Model } from "@opencode/schema/model"
-import { errorMessage } from "../util/error"
+import { errorMessage } from "../base/error"
 
 const SESSION_PAGE_LIMIT = 50
 

@@ -1,3 +1,4 @@
+// Find or start the OpenCode server that Pair talks to.
 import { Service, type Endpoint } from "@opencode/client/service"
 import { spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"

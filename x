@@ -40,7 +40,7 @@ case "$command" in
         ./x shell
         ./x test
         ;;
-    # Only Pair's own files: code copied from OpenCode keeps its layout, so their changes still apply.
+    # The TypeScript in src, scripts and test.
     fmt) bun fmt "$@" 'src/**/*.ts' 'src/**/*.tsx' 'scripts/*.ts' 'test/**/*.ts' 'test/**/*.tsx' ;;
     types) bun check ;;
     lint) bun lint --max-warnings=0 src scripts test ;;

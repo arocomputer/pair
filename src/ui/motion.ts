@@ -1,6 +1,6 @@
 // Spinner animations, each one terminal cell wide.
 import { octantGlyph } from "./subcell"
-import type { Config } from "../config"
+import type { Config } from "../config/settings"
 
 export type Motion = {
   frames: string[]

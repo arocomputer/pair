@@ -1,10 +1,11 @@
+// Read and change `cli.json`.
 import { Flock } from "@opencode/util/flock"
 import { Option, Schema } from "effect"
 import { produce, type Draft } from "immer"
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser"
 import { mkdir, readFile, realpath, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { Config } from "../config"
+import { Config } from "../config/settings"
 
 const Info = Schema.Struct({ $schema: Schema.optional(Schema.String), ...Config.Info.fields })
 type Info = typeof Info.Type
