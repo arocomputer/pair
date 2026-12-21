@@ -45,7 +45,7 @@ case "$command" in
     types) bun check ;;
     lint) bun lint --max-warnings=0 src scripts test ;;
     test) bun test --timeout 30000 "$@" ;;
-    shell) shellcheck x .github/rulesets/*.sh .husky/pre-commit .husky/pre-push scripts/release/*.sh ;;
+    shell) shellcheck x install.sh .github/rulesets/*.sh .husky/pre-commit .husky/pre-push scripts/release/*.sh ;;
     workflows) actionlint ;;
     audit) bun audit ;;
     build)

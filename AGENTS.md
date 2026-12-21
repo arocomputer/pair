@@ -22,6 +22,8 @@ A terminal interface for OpenCode. It is a client: models, tools and sessions be
 - `cli.json` is shared with OpenCode. Change only the values the user changed.
 - Fewest moving parts. One focused test per behaviour, and no real model or network in tests.
 - A change people will notice gets a `CHANGELOG.md` bullet under `## Unreleased`.
+- `docs/` has the guides. A changed flag, slash command, key or setting changes `docs/commands.md` or
+  `docs/settings.md` in the same pull request.
 - `dev` takes changes only through pull requests, squashed. Its rules are in `.github/rulesets/`; change them there and
   on GitHub, then run `.github/rulesets/check.sh`.
 - Releases and the repository's settings are in `.github/operations.md`. Never start, approve or tag a release unasked.
