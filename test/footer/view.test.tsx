@@ -195,6 +195,7 @@ async function renderFooter(
     return (
       <Keymap.Provider config={config}>
         <FooterLayout
+          fullscreen
           directory={() => "/tmp"}
           findFiles={async () => []}
           agents={() => input.agents ?? []}
@@ -1005,6 +1006,39 @@ test("command panel renders grouped actions without catalog commands", async () 
     expect(app.captureCharFrame()).toContain("Show status")
     app.mockInput.pressEnter()
     expect(status).toBe(1)
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("the full screen setting says it waits for the next start", async () => {
+  const [settings, setSettings] = createSignal(resolveSettings())
+  const app = await testRender(
+    () => (
+      <box width="100%" height="100%">
+        <SettingsMenu
+          theme={() => THEME_DARK.footer}
+          settings={settings}
+          fullscreen={false}
+          onClose={() => {}}
+          onChange={(change) => {
+            setSettings((current) => changed(current, change))
+          }}
+        />
+      </box>
+    ),
+    { width: 100, height: COMMAND_PANEL_ROWS },
+  )
+
+  try {
+    await app.mockInput.typeText("full screen")
+    await app.renderOnce()
+    expect(app.captureCharFrame()).toMatch(/Full screen +off *\n/)
+
+    app.mockInput.pressKey("ARROW_RIGHT")
+    await app.renderOnce()
+    expect(settings().fullscreen).toBe(true)
+    expect(app.captureCharFrame()).toMatch(/Full screen +on · next start *\n/)
   } finally {
     app.renderer.destroy()
   }
@@ -1967,6 +2001,7 @@ test.each([8, 12])("production footer grows for wrapped instructions in %i rows"
   const app = await createTestRenderer({ width: 16, height })
   const rows = () => app.renderer.root.findDescendantById("mini-footer")!.height
   const footer = new Footer(app.renderer, {
+    fullscreen: true,
     directory: () => "/project",
     findFiles: async () => [],
     agents: [{ id: "build", name: "Build", mode: "primary", hidden: false }],
@@ -1988,6 +2023,7 @@ test.each([8, 12])("production footer grows for wrapped instructions in %i rows"
         splash: "show",
         work_spinner: "block-soft-slide",
         mono: false,
+        fullscreen: false,
       },
     },
     onPermissionReply: () => {},
@@ -2056,6 +2092,7 @@ test.each(["ctrl+i", "none"])("takeovers preserve configured shortcuts with hidd
       splash: "show",
       work_spinner: "block-soft-slide",
       mono: false,
+      fullscreen: false,
     },
   })
   try {
@@ -2393,6 +2430,7 @@ test("footer hides routine activity and shows explicit notices", async () => {
       splash: "show",
       work_spinner: "block-soft-slide",
       mono: true,
+      fullscreen: false,
     },
     mono: true,
     onStatus: (value) => (status = value),

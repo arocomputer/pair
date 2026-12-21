@@ -47,6 +47,7 @@ describe("run runtime boot", () => {
       splash: "show",
       work_spinner: "block-soft-slide",
       mono: false,
+      fullscreen: false,
     })
     expect(
       resolveSettings({
@@ -59,6 +60,7 @@ describe("run runtime boot", () => {
           splash: "hide",
           work_spinner: "block-low-comet",
           mono: true,
+          fullscreen: false,
         },
       }),
     ).toEqual({
@@ -70,6 +72,7 @@ describe("run runtime boot", () => {
       splash: "hide",
       work_spinner: "block-low-comet",
       mono: true,
+      fullscreen: false,
     })
   })
 

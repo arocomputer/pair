@@ -1,8 +1,8 @@
-// Start and stop the terminal: the renderer on the alternate screen, the theme from the terminal's colours, the banners
-// and the footer.
+// Start and stop the terminal: the renderer, the theme from the terminal's colours, the banners and the footer.
 //
-// `close()` stops the footer, then the renderer, and prints the chat and the exit banner on the screen the terminal had
-// before. Ctrl-C clears a draft first; pressing it twice exits.
+// The chat prints into the terminal, with the footer below it, unless the `fullscreen` setting gives Pair a screen of its
+// own. `close()` stops the footer, then the renderer, and prints the exit banner. Full screen also prints the chat then,
+// on the screen the terminal had before. Ctrl-C clears a draft first; pressing it twice exits.
 import path from "path"
 import { buildKittyKeyboardFlags, createCliRenderer, type CliRenderer } from "@opentui/core"
 import { isFallbackTitle } from "@opencode/util/session-title-fallback"
@@ -29,6 +29,11 @@ import type {
 } from "../chat/types"
 import { resolveSettings } from "./boot"
 import { formatModelLabel } from "../chat/variant"
+
+// The footer's rows before it has measured itself, when the chat prints into the terminal.
+const FOOTER_HEIGHT = 4
+// How long a full-screen resize waits for another, in milliseconds. OpenTUI waits 100 unless told.
+const RESIZE_DELAY = 8
 
 type CycleResult = {
   modelLabel?: string
@@ -76,10 +81,15 @@ export type Lifecycle = {
   close(input: { showExit: boolean; sessionTitle?: string; sessionID?: string; history?: Prompt[] }): Promise<void>
 }
 
-// Leaves the alternate screen. closed rejects when the terminal is gone or the final flush times out; nothing is left to
-// restore.
+// Gives the terminal back. Order matters when the chat prints into it: stop taking what is written to stdout before
+// leaving the footer, so nothing written later goes to rows that are gone. closed rejects when the terminal is gone or
+// the final flush times out; nothing is left to restore.
 async function shutdown(renderer: CliRenderer): Promise<void> {
-  if (!renderer.isDestroyed) renderer.destroy()
+  if (!renderer.isDestroyed) {
+    if (renderer.externalOutputMode === "capture-stdout") renderer.externalOutputMode = "passthrough"
+    if (renderer.screenMode === "split-footer") renderer.screenMode = "main-screen"
+    renderer.destroy()
+  }
   await renderer.closed.catch(() => {})
 }
 
@@ -95,25 +105,36 @@ function directoryLabel(directory: string, home: string) {
   return display.replaceAll("\\", "/")
 }
 
-// Boots the renderer on the alternate screen and constructs the Footer, which draws all of it.
+// Boots the renderer and constructs the Footer, which draws all that Pair draws.
 export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle> {
   const footerTask = import("../footer/footer")
   const miniConfig = await input.miniConfig
   const miniSettings = resolveSettings(miniConfig)
   const mono = miniSettings.mono
+  const fullscreen = miniSettings.fullscreen
   const renderer = await createCliRenderer({
     stdin: input.host.terminal.stdin,
     targetFps: 30,
     maxFps: 60,
-    // OpenCode's `mouse` setting: off leaves the wheel and selection to the terminal.
-    useMouse: miniConfig.mouse,
+    // The wheel and selection are the terminal's when the chat is in its history. Full screen follows OpenCode's
+    // `mouse` setting, where off leaves them to the terminal too.
+    useMouse: fullscreen && miniConfig.mouse,
     autoFocus: false,
     openConsoleOnError: false,
     exitOnCtrlC: false,
     useKittyKeyboard: mono
       ? { disambiguate: false, alternateKeys: false, events: false, allKeysAsEscapes: false, reportText: false }
       : { events: input.host.platform === "win32" },
-    screenMode: "alternate-screen",
+    ...(fullscreen
+      ? // Every step of a drag is drawn: only the rows on screen are laid out, so it costs little.
+        { screenMode: "alternate-screen" as const, debounceDelay: RESIZE_DELAY }
+      : {
+          // The footer and what prints above it go out in one frame.
+          screenMode: "split-footer" as const,
+          footerHeight: FOOTER_HEIGHT,
+          externalOutputMode: "capture-stdout" as const,
+          clearOnShutdown: false,
+        }),
     consoleMode: "disabled",
   })
   const [session, setSession] = createSignal({ id: input.sessionID, title: input.sessionTitle })
@@ -153,6 +174,7 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
     theme,
     splash: miniSettings.splash === "show" && !startup ? banner() : undefined,
     startup,
+    fullscreen,
     miniConfig,
     miniSettings: {
       current: miniSettings,
@@ -245,9 +267,11 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
       footer.destroy()
       if (input.host.platform === "linux") setTerminalTitle(renderer, "")
       await shutdown(renderer)
-      // The chat stays in the terminal's history, as if it had printed there all along.
-      input.host.stdout.write(chat)
-      if (next.showExit && settings.splash === "show")
+      const exit = next.showExit && settings.splash === "show"
+      // Full screen: the chat stays in the terminal's history, as if it had printed there all along. Otherwise it did,
+      // and only a line's end is missing when no banner follows it.
+      input.host.stdout.write(fullscreen ? chat : exit ? "" : "\n")
+      if (exit)
         input.host.stdout.write(
           exitText({
             title: splashTitle(next.sessionTitle ?? input.sessionTitle, next.history ?? input.history),

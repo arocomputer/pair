@@ -50,6 +50,7 @@ async function renderSubagent(interrupt: "ctrl+i" | "none") {
     return (
       <Keymap.Provider config={config}>
         <FooterLayout
+          fullscreen
           directory={() => "/tmp"}
           findFiles={async () => []}
           agents={() => []}
@@ -75,6 +76,7 @@ async function renderSubagent(interrupt: "ctrl+i" | "none") {
             splash: "show",
             work_spinner: "block-soft-slide",
             mono: false,
+            fullscreen: false,
           })}
           mono={false}
           onSubmit={() => true}

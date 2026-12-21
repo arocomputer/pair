@@ -351,6 +351,7 @@ test.each(["once", "always", "reject"] as const)(
     })
     const replies: PermissionReply[] = []
     const footer = new Footer(app.renderer, {
+      fullscreen: true,
       directory: () => "/project",
       findFiles: async () => [],
       agents: [],
@@ -372,6 +373,7 @@ test.each(["once", "always", "reject"] as const)(
           splash: "hide",
           work_spinner: "block-soft-slide",
           mono: false,
+          fullscreen: false,
         },
       },
       onPermissionReply: (reply) => {

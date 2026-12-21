@@ -23,6 +23,7 @@ async function setup(updater: Partial<Updater> | undefined, server = () => "2.6.
     },
   })
   const footer = new Footer(app.renderer, {
+    fullscreen: true,
     directory: () => "/project",
     findFiles: async () => [],
     agents: [],

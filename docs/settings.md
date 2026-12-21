@@ -16,6 +16,21 @@ and keeps your comments.
 
 Quiet still shows changed files and failures.
 
+## Where the chat goes
+
+By default the chat prints into your terminal, above the prompt. It is your terminal's from then on: you scroll, select
+and search it the way you do any other output, and it is still there after you quit.
+
+Full screen gives Pair a screen of its own. Pair then scrolls the chat, copies what you drag over, and finds text with
+ctrl+x f. Turn it on with Full screen in `/settings`, or for one run with `pair --fullscreen`. A change in `/settings`
+applies the next time you start Pair.
+
+The two differ most when you resize the window:
+
+- **Full screen** follows the window as you drag it.
+- **Printed into the terminal**, the chat is printed again at the new width once you stop dragging. That clears the
+  terminal's history, including what was there before Pair started.
+
 ## The `mini` block
 
 OpenCode named these settings for its mini mode, and Pair reads the same block.
@@ -30,6 +45,7 @@ OpenCode named these settings for its mini mode, and Pair reads the same block.
     "footer": "show",
     "splash": "show",
     "mono": false,
+    "fullscreen": false,
     "replay": true,
     "replay_limit": 200
   }
@@ -46,7 +62,8 @@ OpenCode named these settings for its mini mode, and Pair reads the same block.
 | `splash`       | `show`, `hide`   | The banners when a chat starts and when Pair closes                  |
 | `work_spinner` | a spinner's name | The animation while the model works                                  |
 | `mono`         | `true`, `false`  | Plain ASCII with no colour                                           |
-| `replay`       | `true`, `false`  | Restore the chat's history on resume and resize                      |
+| `fullscreen`   | `true`, `false`  | Draw the chat on a screen of Pair's own. This one is Pair's alone    |
+| `replay`       | `true`, `false`  | Restore the chat's history on resume                                 |
 | `replay_limit` | a number         | How many of the newest messages to restore                           |
 
 ## Themes and keys

@@ -11,7 +11,8 @@ pair [options]
   -m, --model MODEL         model to use, as provider/model
       --agent NAME          agent to use
   -p, --prompt TEXT         first prompt
-      --no-replay           do not restore history on resume and resize
+      --fullscreen          draw the chat on a screen of Pair's own; --no-fullscreen prints it into the terminal
+      --no-replay           do not restore history on resume
       --replay-limit N      restore only the newest N messages (default: 200)
       --server URL          connect to this server; its password is read from OPENCODE_PASSWORD
       --standalone          use a private server that ends with Pair
@@ -49,11 +50,16 @@ These are the defaults. They come from OpenCode's `cli.json`, so a key you chang
 | ctrl+p                  | Open the menu of commands                                           |
 | ctrl+o                  | Open the last command's output or the last change in full           |
 | tab, with that open     | Go to an older one                                                  |
-| wheel, PageUp, PageDown | Scroll the chat                                                     |
-| ctrl+home, ctrl+end     | Go to the chat's start or end                                       |
-| ctrl+x f                | Find text in the chat. enter steps to older matches                 |
 | ctrl+x e                | Write the prompt in your editor                                     |
 | ctrl+l                  | Clear the screen                                                    |
 | ctrl+c, ctrl+d          | Close Pair                                                          |
+
+In [full screen](settings.md#where-the-chat-goes) Pair scrolls the chat itself, so it has these too:
+
+| Key                     | What it does                                                        |
+| ----------------------- | ------------------------------------------------------------------- |
+| wheel, PageUp, PageDown | Scroll the chat                                                     |
+| ctrl+home, ctrl+end     | Go to the chat's start or end                                       |
+| ctrl+x f                | Find text in the chat. enter steps to older matches                 |
 
 Dragging over the chat copies what you select. Set `"mouse": false` in `cli.json` to leave the mouse to your terminal.

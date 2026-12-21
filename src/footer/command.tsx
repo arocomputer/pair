@@ -734,12 +734,17 @@ export function AgentMenu(props: {
 export function SettingsMenu(props: {
   theme: Accessor<FooterTheme>
   settings: Accessor<Settings>
+  /** Whether this run is full screen. The setting is read at the start, so a change waits for the next one. */
+  fullscreen?: boolean
   onClose: () => void
   onChange: (change: SettingChange) => void | Promise<void>
   mono?: boolean
   animations?: boolean
 }) {
   const [saving, setSaving] = createSignal<SettingEntry["key"]>()
+  const fullscreen = () =>
+    (props.settings().fullscreen ? "on" : "off") +
+    (props.settings().fullscreen === (props.fullscreen ?? false) ? "" : props.mono ? " - next start" : " · next start")
   const entries = createMemo<SettingEntry[]>(() => [
     {
       category: "Transcript",
@@ -825,6 +830,14 @@ export function SettingsMenu(props: {
       keywords: `work spinner animation ${props.settings().work_spinner}`,
       key: "work_spinner",
     },
+    {
+      category: "Terminal",
+      display: "Full screen",
+      footer: saving() === "fullscreen" ? "saving" : fullscreen(),
+      footerTone: saving() === "fullscreen" ? "running" : "selection",
+      keywords: `full screen fullscreen alternate scrollback inline history ${fullscreen()}`,
+      key: "fullscreen",
+    },
   ])
   const change = (item: SettingEntry, direction = 1) => {
     if (saving()) return
@@ -840,8 +853,8 @@ export function SettingsMenu(props: {
                   (spinners.indexOf(props.settings().work_spinner) + direction + spinners.length) % spinners.length
                 ]!,
             }
-          : item.key === "mono"
-            ? { key: "mono", value: !props.settings().mono }
+          : item.key === "mono" || item.key === "fullscreen"
+            ? { key: item.key, value: !props.settings()[item.key] }
             : { key: item.key, value: props.settings()[item.key] === "show" ? "hide" : "show" }
     if (!next) return
     setSaving(item.key)

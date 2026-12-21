@@ -143,6 +143,7 @@ async function setup(
   if (input.capture) await app.renderer.setupTerminal()
   const footer = new Footer(app.renderer, {
     session: () => ({ id: "ses_mini" }),
+    fullscreen: true,
     ...input.copy,
     directory: () => "/project",
     findFiles: async () => [],
