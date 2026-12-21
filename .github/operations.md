@@ -27,11 +27,10 @@ With the first release, also add Pair to the table in the tap's README and repla
 
 ## Settings on GitHub
 
-- **No bot account.** Workflows use their own short-lived token, as `github-actions[bot]`. Actions may open pull requests.
-- **`Release` environment:** only runs from `dev` can use it, and only after @fschrhunt approves. It holds `TAP_KEY`.
-- **`TAP_KEY`:** the private half of the deploy key "Pair releases" on `arocomputer/homebrew-tap`. It can write to that
-  repository and nothing else. To replace it, make a new pair with `ssh-keygen -t ed25519`, add the public half there with
-  write access, set the private half with `gh secret set TAP_KEY --env Release`, and delete the old key.
+- **Workflows use their own short-lived token**, as `github-actions[bot]`. Actions may open pull requests.
+- **`Release` environment:** only runs from `dev` can use it, and only after @fschrhunt approves. It holds `BOT_TOKEN`.
+- **`BOT_TOKEN`:** thearobot's token, as in Aro's other repositories. Here it pushes the formula to
+  `arocomputer/homebrew-tap` and does nothing else. Set it with `gh secret set BOT_TOKEN --env Release`.
 - **Actions policies:** `pull_request_target` is allowed only in `triage.yml` and `updates.yml`, which never run code
   from a pull request.
 - **Rulesets:** `dev` is protected by `.github/rulesets/dev.json`; `check.sh` compares it with GitHub. Release tags are
