@@ -19,4 +19,4 @@ git switch -c fix/short-description
 - A change people will notice gets a line in `CHANGELOG.md` under `## Unreleased`.
 - Follow the names and wording in [AGENTS.md](AGENTS.md#naming).
 
-Contributions are licensed under the [Apache License 2.0](LICENSE). Report vulnerabilities as [SECURITY.md](SECURITY.md) says.
+Contributions are licensed under the [MIT License](LICENSE). Report vulnerabilities as [SECURITY.md](SECURITY.md) says.

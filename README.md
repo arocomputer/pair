@@ -20,5 +20,5 @@ Not released yet. You need [OpenCode](https://opencode.ai) and [Bun](https://bun
 ./dist/pair
 ```
 
-Apache-2.0. Most of the code started as OpenCode's, under MIT; see [NOTICE](NOTICE) and [UPSTREAM.md](UPSTREAM.md).
+MIT, and most of the code started as OpenCode's; see [UPSTREAM.md](UPSTREAM.md).
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to send a change.

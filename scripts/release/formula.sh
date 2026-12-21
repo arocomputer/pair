@@ -28,7 +28,7 @@ cat <<RUBY
 class Pair < Formula
   desc "Small, fast terminal interface for OpenCode"
   homepage "https://github.com/arocomputer/pair"
-  license "Apache-2.0"
+  license "MIT"
 
   livecheck do
     url :stable

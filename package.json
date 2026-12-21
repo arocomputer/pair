@@ -3,7 +3,7 @@
   "version": "0.1.0-dev",
   "description": "A small, fast terminal interface for OpenCode",
   "private": true,
-  "license": "Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "repository": "github:arocomputer/pair",
   "scripts": {

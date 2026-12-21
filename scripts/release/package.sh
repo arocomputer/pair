@@ -22,8 +22,8 @@ version=$(./dist/pair --version)
 work=$(mktemp -d "${TMPDIR:-/tmp}/pair-package.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 archive="$out/pair_${tag}_${os}_$arch.tar.gz"
-cp dist/pair LICENSE NOTICE "$work/"
-tar -C "$work" -czf "$archive" pair LICENSE NOTICE
+cp dist/pair LICENSE "$work/"
+tar -C "$work" -czf "$archive" pair LICENSE
 
 # Runs what people will unpack, not what was built.
 mkdir "$work/unpacked"
