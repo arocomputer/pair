@@ -412,6 +412,8 @@ export type Settings = {
   splash: "show" | "hide"
   work_spinner: Config.WorkSpinner
   mono: boolean
+  /** The chat on a screen of Pair's own. Off prints it into the terminal, above the prompt. Read once, at the start. */
+  fullscreen: boolean
 }
 
 export type Verbosity = "quiet" | "default" | "everything"

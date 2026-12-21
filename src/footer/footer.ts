@@ -1,4 +1,5 @@
-// The screen Pair owns: the transcript above, and below it the prompt, its menus and the status line.
+// The screen Pair owns: the transcript above, and below it the prompt, its menus and the status line. When the chat
+// prints into the terminal instead, Pair owns only the rows under it: what is still being written, then the same footer.
 //
 // `append()` queues transcript entries and adds them in order. `event()` updates what the footer shows. `close()` adds
 // what is queued and tells the prompt queue to stop; `destroy()` also lets go of the terminal.
@@ -19,9 +20,10 @@ import { stepMatters } from "../chat/step"
 import type { Update } from "../chat/update"
 import { FooterLayout } from "./view"
 import { Transcript, transcriptText } from "../transcript/transcript"
+import { Printer } from "../transcript/printer"
 import { monoFrame } from "../chat/mono"
 import { terminalClipboard, type OwnedClipboardService } from "../context/clipboard"
-import { resolveTheme, type MiniTheme } from "../chat/theme"
+import { agentColor, resolveTheme, type MiniTheme } from "../chat/theme"
 import { modelInfo } from "../chat/variant"
 import { turnSummaryCommit } from "../chat/summary"
 import { SEED_LAUNCH } from "../ui/motion"
@@ -67,6 +69,8 @@ type FooterOptions = {
   // The banner the chat starts with, drawn at once, or after `startup` animates it.
   splash?: { version: string; detail: string }
   startup?: { version: string; detail: string }
+  /** The chat on a screen of Pair's own. Otherwise it prints into the terminal, and the footer is all Pair draws. */
+  fullscreen: boolean
   agent: string | undefined
   modelLabel: string
   model: Launch["model"]
@@ -165,6 +169,12 @@ export class Footer implements FooterApi {
   // Microtask-coalesced commit queue. Flushed on next microtask or on close/destroy.
   private queue: StreamCommit[] = []
   private transcript: Transcript
+  // Prints the transcript into the terminal when Pair is not full screen.
+  private printer: Printer | undefined
+  // Rows the footer draws above the prompt then: the end of a reply being written, and the calls that are running.
+  private tail = 0
+  // The width the chat was printed at.
+  private width: number
   private pending = false
   // Fixed portion of footer height above the textarea.
   private base = Math.max(1, FOOTER_ROWS - TEXTAREA_MIN_ROWS)
@@ -326,6 +336,15 @@ export class Footer implements FooterApi {
       mono: () => this.miniSettings().mono,
       markdown: options.miniConfig.session?.markdown,
     })
+    this.width = renderer.terminalWidth
+    if (!options.fullscreen)
+      this.printer = new Printer(renderer, this.transcript, {
+        theme: this.theme,
+        mono: () => this.miniSettings().mono,
+        agentColor: (agent) =>
+          agentColor(this.theme().footer, this.agents(), agent ?? this.currentAgentID(), this.miniSettings().mono),
+        imagePreview: options.miniConfig.session?.image_preview === true,
+      })
     if (options.splash) this.transcript.splash(options.splash)
 
     // Keep the terminal records alive across view changes and session switches.
@@ -378,6 +397,9 @@ export class Footer implements FooterApi {
               outputs: footer.outputs,
               held,
               transcript: footer.transcript,
+              fullscreen: options.fullscreen,
+              printing: footer.printer?.live,
+              onTail: footer.syncTail,
               rows: footer.footerRows,
               onSelect: footer.handleSelect,
               findFiles: options.findFiles,
@@ -693,8 +715,9 @@ export class Footer implements FooterApi {
     }
 
     this.flush()
-    if (this.state().phase === "idle") this.transcript.finish()
-    return this.renderer.idle().catch(() => {})
+    // Closing ends a reply that was still being written, so all of it prints.
+    if (this.closed || this.state().phase === "idle") this.transcript.finish()
+    return (this.printer?.idle() ?? Promise.resolve()).then(() => this.renderer.idle()).catch(() => {})
   }
 
   /** Forgets the chat for another session and starts it again with `splash`. */
@@ -705,11 +728,14 @@ export class Footer implements FooterApi {
     this.setHeld(undefined)
     this.setLive([])
     this.transcript.reset()
+    this.printer?.reset()
     if (splash) this.transcript.splash(splash)
   }
 
   /** The chat as text, to print on the terminal's own screen once Pair has left it. */
   public chatText(): string {
+    // Printed as it went.
+    if (this.printer) return ""
     this.flush()
     return transcriptText(this.transcript.items(), this.theme(), this.miniSettings().mono)
   }
@@ -806,7 +832,24 @@ export class Footer implements FooterApi {
   }
 
   private handleResize = (): void => {
-    if (!this.isGone) this.applyHeight()
+    if (this.isGone) return
+    this.applyHeight()
+    this.reprint()
+  }
+
+  // The terminal rewraps what was printed into it when its width changes, and leaves the footer's old rows among them.
+  // So the terminal is cleared, its history too, and the chat printed again at the new width.
+  private reprint(): void {
+    if (!this.printer || this.width === this.renderer.terminalWidth) return
+    this.width = this.renderer.terminalWidth
+    try {
+      this.renderer.resetSplitFooterForReplay({ clearSavedLines: true })
+    } catch {
+      // The terminal is lent to an editor. It is cleared when it comes back.
+      return
+    }
+    this.flush()
+    this.printer.reset()
   }
 
   private applyHeight(): void {
@@ -835,6 +878,19 @@ export class Footer implements FooterApi {
     )
 
     this.setFooterRows(height)
+    this.syncFooter()
+  }
+
+  private syncTail = (rows: number): void => {
+    this.tail = rows
+    this.syncFooter()
+  }
+
+  // When the chat prints into the terminal, the renderer has only the rows the footer needs.
+  private syncFooter(): void {
+    if (!this.printer || this.isGone) return
+    const height = Math.max(1, Math.min(this.footerRows() + this.tail, this.renderer.terminalHeight))
+    if (this.renderer.footerHeight !== height) this.renderer.footerHeight = height
   }
 
   private syncRows = (value: number): void => {
@@ -1194,6 +1250,7 @@ export class Footer implements FooterApi {
     this.startupTimer = undefined
     this.flush()
     this.destroyed = true
+    this.printer?.destroy()
     this.disposeStatus()
     this.notifyClose()
     this.clearInterruptTimer()

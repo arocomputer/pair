@@ -16,7 +16,7 @@ table. `test/` has the same folders, and [`test/rules.test.ts`](../test/rules.te
 | `ui/`         | Small drawing helpers: a border that takes no space, list selection, spinner motions, sub-cell blocks                                                                                              |
 | `component/`  | Pieces any screen can use: a diff (`patch`), the spinner (`spinner`, `dots`), moving light on text (`shimmer`), the update animation (`progress`)                                                  |
 | `chat/`       | What a chat is, with no drawing: the shared types, tool calls and how they read (`tool`, `step`), sessions and what the server offers (`session`, `catalog`), and the state behind each question   |
-| `transcript/` | Drawing the chat: how an entry prints (`body`), its colours (`style`) and look (`entry`), the scrolling view (`transcript`), and the banners (`splash`)                                            |
+| `transcript/` | Drawing the chat: how an entry prints (`body`), its colours (`style`) and look (`entry`), the scrolling view (`transcript`), printing into the terminal instead (`printer`), and the banners (`splash`)                                            |
 | `stream/`     | Following a session on the server: prompts out, events in as transcript entries (`transport`), subagents, images, and joining streamed text with stored text (`fragment`)                          |
 | `footer/`     | The screen Pair owns (`footer`, `view`): the prompt, its menus (`command`, `menu`), and what replaces the prompt: permissions, forms, output, a subagent, find, the update box                     |
 | `runtime/`    | One run from start to exit (`runtime`): what the first frame needs (`boot`), the terminal's start and stop (`lifecycle`), and prompts one at a time (`queue`)                                      |
@@ -32,14 +32,14 @@ pair                                      cli.ts reads the flags
   ▼
 runtime/runtime                           one run, start to exit
   ├─ runtime/boot        settings, keys, models and the session's history
-  ├─ footer/footer       the screen: transcript above, prompt and status line below
+  ├─ footer/footer       what Pair draws: the prompt and status line, and in full screen the transcript above
   │    footer/prompt        typing, history, @ mentions and / commands
   │    runtime/queue        prompts wait their turn; /new and the like run here
   ├─ stream/transport    sends the prompt, follows the server's events
   │    chat/step            what each tool call reads as
   │    stream/fragment      streamed text joined with what the server stored
   │    footer/permission    a question from the server, in place of the prompt
-  └─ transcript/         each entry drawn once, in the theme's colours
+  └─ transcript/         each entry printed into the terminal, or drawn on Pair's own screen
 ```
 
 One function, `createConnection` in `cli/open.ts`, makes the client. Everything above `cli/` receives it, so nothing

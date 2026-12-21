@@ -229,6 +229,10 @@ export const Info = Schema.Struct({
       mono: Schema.optional(Schema.Boolean).annotate({
         description: "Use monochrome ASCII output",
       }),
+      // Pair's own. OpenCode reads past it.
+      fullscreen: Schema.optional(Schema.Boolean).annotate({
+        description: "Draw the chat on a screen of Pair's own, instead of printing it into the terminal",
+      }),
       replay: Schema.optional(Schema.Boolean).annotate({
         description: "Restore session history on resume and terminal resize",
       }),

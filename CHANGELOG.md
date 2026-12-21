@@ -22,10 +22,13 @@ Pair runs on its own
 - `/copy` copies the last reply as it was written, without borders or broken lines. The ctrl+p menu also copies the last
   code block and your last message.
 - ctrl+o opens the last command's output or the last change in full, above the prompt. tab goes to older ones.
-- Pair draws the chat full screen. The wheel, PageUp and PageDown scroll it, ctrl+home and ctrl+end go to its start and
-  end, and new replies leave you where you are while you read further up. When you quit, the chat stays in the terminal.
-- Dragging over the chat copies what you selected. OpenCode's `mouse: false` setting leaves the mouse to the terminal.
-- ctrl+x f finds text in the chat. enter steps to older matches.
+- Choose where the chat goes. By default it prints into your terminal, which scrolls, selects and searches it as it
+  does everything else. Turn on Full screen in `/settings`, or start with `--fullscreen`, and Pair draws the chat on a
+  screen of its own.
+- In full screen, the wheel, PageUp and PageDown scroll the chat, ctrl+home and ctrl+end go to its start and end, and
+  new replies leave you where you are while you read further up. When you quit, the chat stays in the terminal.
+- In full screen, dragging over the chat copies what you selected, and ctrl+x f finds text in it. OpenCode's
+  `mouse: false` setting leaves the mouse to the terminal.
 
 ### Improved
 
@@ -41,8 +44,8 @@ Pair runs on its own
 - Diffs in the chat tint the rows that changed, green and red, and leave the rest clear. Only the signs were coloured.
 - A new theme or terminal colours redraw the chat in them. Rows printed before kept the old colours.
 - The messages you send have a line beside them, like the prompt, in the colour of the agent they went to.
-- Resizing rewraps the chat at once, however long it is. The prompt stays on its row and words never break in the
-  middle. The chat used to be printed again, and rows jumped while you dragged the window's edge.
+- Resizing rewraps the chat, and the prompt never breaks. Full screen follows the window as you drag it. Printed into
+  the terminal, the chat is printed again at the new width once you stop, which clears the terminal's history.
 - Replies show word by word as they are written. Long paragraphs, lists and code used to appear only when they were done,
   and with tools hidden the whole reply did.
 - When the model's provider turns a request away, Pair says why and counts down to the next try.

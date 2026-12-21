@@ -1,11 +1,12 @@
 /** @jsxImportSource @opentui/solid */
 // The screen, top to bottom: the transcript, then the prompt or what replaces it, an open menu, and the status line.
+// When the chat prints into the terminal, the transcript's place is taken by the rows that are not printed yet.
 //
 // All state comes from `footer.ts` as signals.
 import { useRenderer } from "@opentui/solid"
 import { useTerminalDimensions } from "../base/dimensions"
 import { TextBuffer, TextBufferView } from "@opentui/core"
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
 import { Spinner } from "../component/spinner"
 import { WORK_SPINNERS, SEED_LAUNCH, SEED_MONO } from "../ui/motion"
 import { entrySplashLayout } from "../transcript/splash"
@@ -30,7 +31,8 @@ import { FormBody } from "./form"
 import { LiveSteps, liveRows } from "./live"
 import { EntryContent } from "../transcript/entry"
 import { entryBody } from "../transcript/body"
-import { TranscriptView, type Transcript } from "../transcript/transcript"
+import { Entry, TranscriptView, type Transcript } from "../transcript/transcript"
+import type { Live } from "../transcript/printer"
 import { UpdateBox } from "./update"
 import type { CopyTarget } from "../chat/copy"
 import type { Update } from "../chat/update"
@@ -70,6 +72,9 @@ import type {
 import { agentColor, type MiniTheme } from "../chat/theme"
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
+
+// The most rows the held reply and the running calls take above the prompt when the chat prints into the terminal.
+const TAIL_ROWS = 12
 
 const EMPTY_BORDER = {
   topLeft: "",
@@ -137,6 +142,11 @@ type FooterLayoutProps = {
   onAgentSelect: (agent: string) => void
   onModelSelect: (model: NonNullable<Launch["model"]>) => void
   onVariantSelect: (variant: string | undefined) => void
+  /** The chat on a screen of Pair's own. Otherwise only the footer is drawn, and `printing` is the reply being written. */
+  fullscreen: boolean
+  printing?: Accessor<Live | undefined>
+  /** The rows drawn above the prompt when not full screen. */
+  onTail?: (rows: number) => void
   onRows: (rows: number) => void
   onLayout: (input: { route: FooterPromptRoute; subagentRows: number }) => void
   onStatus: (text: string) => void
@@ -642,12 +652,17 @@ export function FooterLayout(props: FooterLayoutProps) {
         group: "Session",
         run: () => props.onCopy?.("reply"),
       },
-      {
-        id: "session.find",
-        title: "Find in session",
-        group: "Session",
-        run: () => openRoute({ type: "find" }),
-      },
+      // Printed into the terminal, the chat is the terminal's to search.
+      ...(props.fullscreen
+        ? [
+            {
+              id: "session.find",
+              title: "Find in session",
+              group: "Session",
+              run: () => openRoute({ type: "find" }),
+            },
+          ]
+        : []),
     ],
   }))
 
@@ -786,42 +801,96 @@ export function FooterLayout(props: FooterLayoutProps) {
     return commit && { commit, body: entryBody(commit, { mono: props.mono }) }
   })
 
+  // What goes after the last entry: the reply that is held back and the calls that are running.
+  const tail = () => (
+    <>
+      <Show when={held()}>
+        {(reply) => (
+          <box width="100%" paddingTop={1}>
+            <EntryContent commit={reply().commit} body={reply().body} theme={runTheme()} opts={{ mono: props.mono }} />
+          </box>
+        )}
+      </Show>
+      <LiveSteps
+        rows={live}
+        width={() => term().width}
+        theme={theme}
+        mono={props.mono}
+        color={currentColor}
+        still={props.mono || props.miniConfig.animations === false}
+      />
+    </>
+  )
+  // Not full screen: the rows of the reply being written that are not printed yet, then the same tail. Each is cut from
+  // the top when the terminal is short.
+  const [tailRows, setTailRows] = createSignal(0)
+  const printing = createMemo(() => props.printing?.()?.item)
+  const printingRows = createMemo(() =>
+    Math.max(
+      0,
+      // Reading `term` runs this again on resize.
+      Math.min(props.printing?.()?.rows ?? 0, (term() && renderer.terminalHeight) - props.rows() - tailRows() - 1),
+    ),
+  )
+  createEffect(() => props.onTail?.(printingRows() + tailRows()))
+  const printedTail = () => (
+    <>
+      <box
+        width="100%"
+        height={printingRows()}
+        flexShrink={0}
+        overflow="hidden"
+        flexDirection="column"
+        justifyContent="flex-end"
+      >
+        <Show when={printing()} keyed>
+          {(item) => (
+            <box width="100%" flexShrink={0} flexDirection="column" paddingTop={item.gap}>
+              <Entry
+                item={item}
+                theme={runTheme}
+                mono={props.mono}
+                agentColor={(agent) => agentColor(theme(), props.agents(), agent ?? props.currentAgentID(), props.mono)}
+                imagePreview={false}
+                rows={() => 1}
+              />
+            </box>
+          )}
+        </Show>
+      </box>
+      <box
+        width="100%"
+        maxHeight={TAIL_ROWS}
+        flexShrink={0}
+        overflow="hidden"
+        flexDirection="column"
+        justifyContent="flex-end"
+        onSizeChange={function () {
+          setTailRows(this.height)
+        }}
+      >
+        <box width="100%" flexShrink={0} flexDirection="column">
+          {tail()}
+        </box>
+      </box>
+    </>
+  )
+
   return (
     <box width="100%" height="100%" flexDirection="column">
-      <TranscriptView
-        transcript={props.transcript}
-        theme={runTheme}
-        mono={props.mono}
-        agentColor={(agent) => agentColor(theme(), props.agents(), agent ?? props.currentAgentID(), props.mono)}
-        imagePreview={props.miniConfig.session?.image_preview === true}
-        keys={() => active().type === "prompt" && !menu() && !panel() && !composer.visible()}
-        onSelect={props.onSelect}
-        reveal={found}
-        tail={() => (
-          <>
-            <Show when={held()}>
-              {(reply) => (
-                <box width="100%" paddingTop={1}>
-                  <EntryContent
-                    commit={reply().commit}
-                    body={reply().body}
-                    theme={runTheme()}
-                    opts={{ mono: props.mono }}
-                  />
-                </box>
-              )}
-            </Show>
-            <LiveSteps
-              rows={live}
-              width={() => term().width}
-              theme={theme}
-              mono={props.mono}
-              color={currentColor}
-              still={props.mono || props.miniConfig.animations === false}
-            />
-          </>
-        )}
-      />
+      <Show when={props.fullscreen} fallback={printedTail()}>
+        <TranscriptView
+          transcript={props.transcript}
+          theme={runTheme}
+          mono={props.mono}
+          agentColor={(agent) => agentColor(theme(), props.agents(), agent ?? props.currentAgentID(), props.mono)}
+          imagePreview={props.miniConfig.session?.image_preview === true}
+          keys={() => active().type === "prompt" && !menu() && !panel() && !composer.visible()}
+          onSelect={props.onSelect}
+          reveal={found}
+          tail={tail}
+        />
+      </Show>
       <box
         id="mini-footer"
         width="100%"
@@ -1054,6 +1123,7 @@ export function FooterLayout(props: FooterLayoutProps) {
                             <SettingsMenu
                               theme={theme}
                               settings={props.miniSettings}
+                              fullscreen={props.fullscreen}
                               onClose={closePanel}
                               onChange={props.onSettingChange}
                               mono={props.mono}

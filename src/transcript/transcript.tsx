@@ -410,34 +410,14 @@ export function TranscriptView(props: {
         remeasure()
       }}
     >
-      <Switch
-        fallback={
-          <EntryContent
-            commit={item.commit()}
-            body={item.body()}
-            streaming={item.streaming()}
-            theme={props.theme()}
-            opts={{ mono: props.mono, agentColor: props.agentColor }}
-          />
-        }
-      >
-        <Match when={item.splash}>{(splash) => <Splash {...splash()} theme={props.theme} mono={props.mono} />}</Match>
-        <Match when={item.summary}>
-          {(summary) => <Summary {...summary()} theme={props.theme} mono={props.mono} />}
-        </Match>
-        <Match when={props.imagePreview && !props.mono && item.commit().image}>
-          {(source) => (
-            <Picture
-              source={source()}
-              commit={item.commit()}
-              body={item.body()}
-              theme={props.theme}
-              agentColor={props.agentColor}
-              rows={() => Math.max(1, Math.floor(size().height / 2))}
-            />
-          )}
-        </Match>
-      </Switch>
+      <Entry
+        item={item}
+        theme={props.theme}
+        mono={props.mono}
+        agentColor={props.agentColor}
+        imagePreview={props.imagePreview}
+        rows={() => Math.max(1, Math.floor(size().height / 2))}
+      />
     </box>
   )
 
@@ -508,6 +488,47 @@ export function TranscriptView(props: {
         </box>
       </Show>
     </box>
+  )
+}
+
+/** One entry as it looks: its banner, summary, picture or content, without the blank rows above it. */
+export function Entry(props: {
+  item: Item
+  theme: Accessor<MiniTheme>
+  mono: boolean
+  agentColor: (agent: string | undefined) => ColorInput
+  imagePreview: boolean
+  /** The most rows a picture takes. */
+  rows: () => number
+}) {
+  const item = props.item
+  return (
+    <Switch
+      fallback={
+        <EntryContent
+          commit={item.commit()}
+          body={item.body()}
+          streaming={item.streaming()}
+          theme={props.theme()}
+          opts={{ mono: props.mono, agentColor: props.agentColor }}
+        />
+      }
+    >
+      <Match when={item.splash}>{(splash) => <Splash {...splash()} theme={props.theme} mono={props.mono} />}</Match>
+      <Match when={item.summary}>{(summary) => <Summary {...summary()} theme={props.theme} mono={props.mono} />}</Match>
+      <Match when={props.imagePreview && !props.mono && item.commit().image}>
+        {(source) => (
+          <Picture
+            source={source()}
+            commit={item.commit()}
+            body={item.body()}
+            theme={props.theme}
+            agentColor={props.agentColor}
+            rows={props.rows}
+          />
+        )}
+      </Match>
+    </Switch>
   )
 }
 

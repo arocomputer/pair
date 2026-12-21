@@ -24,6 +24,7 @@ async function setup(mono = false) {
   const theme = mono ? THEME_MONO : THEME_DARK
   const prompts: Prompt[] = []
   const footer = new Footer(app.renderer, {
+    fullscreen: true,
     directory: () => "/project",
     findFiles: async () => ["packages/tui/src/mini/footer.view.tsx", "packages/tui/src/mini/", "src/\u6587\u4ef6.ts"],
     agents: [{ id: "build", name: "Build", mode: "primary", hidden: false }],

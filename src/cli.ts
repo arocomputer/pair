@@ -20,7 +20,8 @@ Usage: pair [options]
   -m, --model MODEL         model to use, as provider/model
       --agent NAME          agent to use
   -p, --prompt TEXT         first prompt
-      --no-replay           do not restore history on resume and resize
+      --fullscreen          draw the chat on a screen of Pair's own; --no-fullscreen prints it into the terminal
+      --no-replay           do not restore history on resume
       --replay-limit N      restore only the newest N messages (default: 200)
       --server URL          connect to this server; its password is read from OPENCODE_PASSWORD
       --standalone          use a private server that ends with Pair
@@ -39,6 +40,7 @@ async function main() {
       agent: { type: "string" },
       prompt: { type: "string", short: "p" },
       replay: { type: "boolean" },
+      fullscreen: { type: "boolean" },
       "replay-limit": { type: "string" },
       server: { type: "string" },
       standalone: { type: "boolean", default: false },
@@ -71,7 +73,11 @@ async function main() {
       prompt: values.prompt,
       replay: values.replay ?? settings.mini?.replay ?? true,
       replayLimit: limit === undefined ? settings.mini?.replay_limit : Number(limit),
-      miniConfig: settings,
+      // The flag is for this run. The setting is not changed.
+      miniConfig:
+        values.fullscreen === undefined
+          ? settings
+          : { ...settings, mini: { ...settings.mini, fullscreen: values.fullscreen } },
       config,
       paths,
     })

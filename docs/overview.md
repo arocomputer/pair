@@ -10,8 +10,8 @@ and the chat shows what it did. OpenCode runs the model and its tools; Pair is t
 - **Tools you can follow.** What's running shows above the prompt, with the end of a command's output. When it's done
   it leaves one short line in the chat: files read, how a command ended, what an edit changed.
 - **Replies as they're written.** Text, lists and code arrive word by word.
-- **A full-screen chat.** The wheel, PageUp and PageDown scroll it, and new replies leave you where you are while you
-  read further up. Resizing rewraps it at once.
+- **The chat where you want it.** It prints into your terminal, like any command's output, so your terminal scrolls
+  and searches it. Or turn on [full screen](settings.md#where-the-chat-goes) and Pair scrolls it itself.
 - **Nothing to set up twice.** Pair reads OpenCode's models, logins, chats, theme and keys.
 
 ## What Pair leaves to OpenCode
