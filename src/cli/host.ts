@@ -1,6 +1,6 @@
 // What Pair needs from this machine: the keyboard, the editor, signals, files and the saved variant.
-import type { StartInput } from "../mini/runtime"
-import { createPreferences } from "../preference"
+import type { StartInput } from "../runtime/runtime"
+import { createPreferences } from "../base/preference"
 import fs from "node:fs"
 import path from "node:path"
 import { ReadStream } from "node:tty"
@@ -145,7 +145,7 @@ export function createHost(input: {
     },
     editor: {
       async open(options) {
-        const { openEditor } = await import("../editor")
+        const { openEditor } = await import("../base/editor")
         return openEditor(options)
       },
     },

@@ -1,3 +1,4 @@
+// A theme made from the terminal's own colours.
 import { RGBA, type TerminalColors } from "@opentui/core"
 import { ansiToRgba, tint } from "./color"
 

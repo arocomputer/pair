@@ -1,3 +1,4 @@
+// Find the theme files in the settings folders.
 import { readdir, readFile } from "node:fs/promises"
 import path from "node:path"
 

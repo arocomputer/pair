@@ -8,9 +8,9 @@ import { CliRenderEvents, RGBA, TextAttributes } from "@opentui/core"
 import { onAnimationTick, useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { setTimeout } from "node:timers/promises"
 import { batch, createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show, untrack } from "solid-js"
-import { mark } from "../logo"
-import { SPINNER_FRAMES } from "./spinner.frames"
-import "./spinner.renderable"
+import { mark } from "../base/logo"
+import { SPINNER_FRAMES } from "./dots"
+import "./dots"
 
 const stageFloor = 480
 const transitionDuration = 420

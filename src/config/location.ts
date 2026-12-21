@@ -1,3 +1,4 @@
+// The folder a new session starts in.
 import type { LocationRef } from "@opencode/client/promise"
 
 export function newSessionLocation(

@@ -15,7 +15,7 @@ import {
 import type { JSX } from "@opentui/solid"
 import { useRenderer } from "@opentui/solid"
 import { batch, createMemo, createSignal, For, onCleanup, Show, splitProps } from "solid-js"
-import { splitAddedPatch, splitPatchHunks, type AddedPatchChunk } from "../util/diff"
+import { splitAddedPatch, splitPatchHunks, type AddedPatchChunk } from "../base/diff"
 
 export interface PatchDiffRef {
   readonly hunks: () => readonly (DiffRenderable | BoxRenderable)[]

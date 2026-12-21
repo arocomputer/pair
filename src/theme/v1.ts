@@ -1,3 +1,4 @@
+// The built-in themes, in OpenCode's first theme format.
 import type { ThemeV1Json } from "@opencode/theme/tui/v1"
 import aura from "./assets/aura.json" with { type: "json" }
 import ayu from "./assets/ayu.json" with { type: "json" }
