@@ -16,22 +16,9 @@ afterEach(async () => {
   }
 })
 
-/** What was printed since the last call, one string a row. */
-function printed(renderer: TestRenderer): string[] {
-  // oxlint-disable-next-line no-restricted-globals -- OpenTUI does not expose its external-output queue publicly.
-  const queue = Reflect.get(renderer, "externalOutputQueue") as {
-    claim(): { snapshot: { getRealCharBytes(breaks?: boolean): Uint8Array; destroy(): void } }[]
-  }
-  return queue.claim().flatMap((commit) => {
-    const text = decoder.decode(commit.snapshot.getRealCharBytes(true))
-    commit.snapshot.destroy()
-    return text
-      .split("\n")
-      .map((row) => row.trimEnd())
-      .filter((row, index, rows) => index < rows.length - 1 || row)
-  })
-}
+type Commit = { snapshot: { getRealCharBytes(breaks?: boolean): Uint8Array } }
 
+/** Sets up a printer, and `printed()`, which gives the rows printed since its last call. */
 async function setup() {
   const out = await createTestRenderer({
     width: 60,
@@ -41,14 +28,27 @@ async function setup() {
     consoleMode: "disabled",
   })
   active.push(out.renderer)
+  const rows: string[] = []
+  // OpenTUI has no public way to see the rows it is given, and a frame takes them out of its queue.
+  // oxlint-disable-next-line no-restricted-globals
+  const enqueue = Reflect.get(out.renderer, "enqueueRenderedScrollbackCommit") as (commit: Commit) => void
+  // oxlint-disable-next-line no-restricted-globals
+  Reflect.set(out.renderer, "enqueueRenderedScrollbackCommit", (commit: Commit) => {
+    const text = decoder.decode(commit.snapshot.getRealCharBytes(true)).split("\n")
+    rows.push(...text.map((row) => row.trimEnd()).filter((row, index) => index < text.length - 1 || row))
+    enqueue.call(out.renderer, commit)
+  })
   const transcript = new Transcript({ shellOutput: () => false, mono: () => false })
+  const told: number[] = []
   const printer = new Printer(out.renderer, transcript, {
     theme: () => THEME_DARK,
     mono: () => false,
     agentColor: () => THEME_DARK.footer.categorical[0]!,
     imagePreview: false,
+    // How many rows were handed over when the footer heard of some.
+    onPrint: () => told.push(rows.length),
   })
-  return { renderer: out.renderer, transcript, printer }
+  return { transcript, printer, told, printed: () => rows.splice(0) }
 }
 
 function reply(text: string, phase: StreamCommit["phase"]): StreamCommit {
@@ -56,43 +56,66 @@ function reply(text: string, phase: StreamCommit["phase"]): StreamCommit {
 }
 
 test("an entry that is whole prints once, below a blank row from the one before", async () => {
-  const { renderer, transcript, printer } = await setup()
+  const { transcript, printer, printed } = await setup()
   transcript.append({ kind: "user", source: "system", text: "hello", phase: "start", messageID: "msg_0" })
   transcript.append({ kind: "error", source: "system", text: "no model", phase: "final" })
   await printer.idle()
 
-  expect(printed(renderer)).toEqual(["┃ hello", "", "no model"])
+  expect(printed()).toEqual(["┃ hello", "", "no model"])
   expect(printer.live()).toBeUndefined()
   await printer.idle()
-  expect(printed(renderer)).toEqual([])
+  expect(printed()).toEqual([])
 })
 
 test("a reply being written prints its finished blocks and leaves the last to the footer", async () => {
-  const { renderer, transcript, printer } = await setup()
+  const { transcript, printer, printed } = await setup()
   transcript.append(reply("First paragraph.\n\nSecond, still being wr", "progress"))
   await printer.idle()
 
-  expect(printed(renderer)).toEqual(["First paragraph."])
-  // The blank row between the blocks, and the block that can still change.
-  expect(printer.live()?.rows).toBe(2)
+  expect(printed()).toEqual(["First paragraph."])
+  // The block that can still change. The blank row above it is the one the printed rows end on.
+  expect(printer.live()?.rows).toBe(1)
 
   transcript.append(reply("itten.", "progress"))
   transcript.finish()
   await printer.idle()
 
-  expect(printed(renderer)).toEqual(["", "Second, still being written."])
+  expect(printed()).toEqual(["", "Second, still being written."])
   expect(printer.live()).toBeUndefined()
 })
 
 test("reset prints the chat again from its first entry", async () => {
-  const { renderer, transcript, printer } = await setup()
+  const { transcript, printer, printed } = await setup()
   transcript.append({ kind: "error", source: "system", text: "one", phase: "final" })
   transcript.append({ kind: "error", source: "system", text: "two", phase: "final" })
   await printer.idle()
-  printed(renderer)
+  printed()
 
   printer.reset()
   await printer.idle()
 
-  expect(printed(renderer).filter(Boolean)).toEqual(["one", "two"])
+  expect(printed().filter(Boolean)).toEqual(["one", "two"])
+})
+
+test("the footer hears of rows before they are handed over, so it can shrink in their frame", async () => {
+  const { transcript, printer, told } = await setup()
+  transcript.append({ kind: "error", source: "system", text: "one", phase: "final" })
+  transcript.append({ kind: "error", source: "system", text: "two", phase: "final" })
+  await printer.idle()
+
+  // Nothing of the first entry was out when it was told, and only the first when it was told of the second.
+  expect(told).toEqual([0, 1])
+})
+
+test("a whole entry counts as waiting until its rows are handed over", async () => {
+  const { transcript, printer } = await setup()
+  expect(printer.behind()).toBe(false)
+
+  transcript.append(reply("Still being wr", "progress"))
+  expect(printer.behind()).toBe(false)
+
+  transcript.finish()
+  expect(printer.behind()).toBe(true)
+  await printer.idle()
+  expect(printer.behind()).toBe(false)
 })

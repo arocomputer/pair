@@ -73,8 +73,8 @@ import { agentColor, type MiniTheme } from "../chat/theme"
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
 
-// The most rows the held reply and the running calls take above the prompt when the chat prints into the terminal.
-const TAIL_ROWS = 12
+// The most rows the held reply takes above the prompt when the chat prints into the terminal.
+const HELD_ROWS = 8
 
 const EMPTY_BORDER = {
   topLeft: "",
@@ -145,6 +145,8 @@ type FooterLayoutProps = {
   /** The chat on a screen of Pair's own. Otherwise only the footer is drawn, and `printing` is the reply being written. */
   fullscreen: boolean
   printing?: Accessor<Live | undefined>
+  /** Whether an entry that is whole waits to be printed. */
+  behind?: () => boolean
   /** The rows drawn above the prompt when not full screen. */
   onTail?: (rows: number) => void
   onRows: (rows: number) => void
@@ -568,10 +570,16 @@ export function FooterLayout(props: FooterLayoutProps) {
     agent: currentColor(),
     status: statusColor(),
   }))
-  const live = createMemo(() =>
+  const live = createMemo<ReturnType<typeof liveRows>>((before) => {
     // Reading `term` runs this again on resize.
-    liveRows(term() && busy() ? (props.live?.() ?? []) : [], renderer.terminalHeight, props.liveGap?.() ?? 1),
-  )
+    const now = liveRows(
+      term() && busy() ? (props.live?.() ?? []) : [],
+      renderer.terminalHeight,
+      props.liveGap?.() ?? 1,
+    )
+    // A call that ended keeps its row until its result is printed. Without it the row is gone for a frame.
+    return before && props.behind?.() && now.height < before.height ? before : now
+  })
   const workSpinner = () => (
     <Spinner
       animation={props.mono ? SEED_MONO : WORK_SPINNERS[props.miniSettings().work_spinner]}
@@ -802,28 +810,37 @@ export function FooterLayout(props: FooterLayoutProps) {
   })
 
   // What goes after the last entry: the reply that is held back and the calls that are running.
+  const heldReply = () => (
+    <Show when={held()}>
+      {(reply) => (
+        <box width="100%" paddingTop={1}>
+          <EntryContent commit={reply().commit} body={reply().body} theme={runTheme()} opts={{ mono: props.mono }} />
+        </box>
+      )}
+    </Show>
+  )
+  const running = () => (
+    <LiveSteps
+      rows={live}
+      width={() => term().width}
+      theme={theme}
+      mono={props.mono}
+      color={currentColor}
+      still={props.mono || props.miniConfig.animations === false}
+    />
+  )
   const tail = () => (
     <>
-      <Show when={held()}>
-        {(reply) => (
-          <box width="100%" paddingTop={1}>
-            <EntryContent commit={reply().commit} body={reply().body} theme={runTheme()} opts={{ mono: props.mono }} />
-          </box>
-        )}
-      </Show>
-      <LiveSteps
-        rows={live}
-        width={() => term().width}
-        theme={theme}
-        mono={props.mono}
-        color={currentColor}
-        still={props.mono || props.miniConfig.animations === false}
-      />
+      {heldReply()}
+      {running()}
     </>
   )
   // Not full screen: the rows of the reply being written that are not printed yet, then the same tail. Each is cut from
   // the top when the terminal is short.
-  const [tailRows, setTailRows] = createSignal(0)
+  // The held reply is measured, a frame late. The running calls are counted, so the footer lets go of their rows in the
+  // tick they end, and can do it as their results print.
+  const [heldRows, setHeldRows] = createSignal(0)
+  const tailRows = () => (held() ? heldRows() : 0) + live().height
   const printing = createMemo(() => props.printing?.()?.item)
   const printingRows = createMemo(() =>
     Math.max(
@@ -858,26 +875,39 @@ export function FooterLayout(props: FooterLayoutProps) {
           )}
         </Show>
       </box>
-      <box
-        width="100%"
-        maxHeight={TAIL_ROWS}
-        flexShrink={0}
-        overflow="hidden"
-        flexDirection="column"
-        justifyContent="flex-end"
-        onSizeChange={function () {
-          setTailRows(this.height)
-        }}
-      >
-        <box width="100%" flexShrink={0} flexDirection="column">
-          {tail()}
+      <Show when={held()}>
+        <box
+          width="100%"
+          maxHeight={HELD_ROWS}
+          flexShrink={0}
+          overflow="hidden"
+          flexDirection="column"
+          justifyContent="flex-end"
+          onSizeChange={function () {
+            setHeldRows(this.height)
+          }}
+        >
+          <box width="100%" flexShrink={0} flexDirection="column">
+            {heldReply()}
+          </box>
         </box>
-      </box>
+      </Show>
+      <Show when={live().height > 0}>
+        <box width="100%" height={live().height} flexShrink={0} overflow="hidden" flexDirection="column">
+          {running()}
+        </box>
+      </Show>
     </>
   )
 
   return (
-    <box width="100%" height="100%" flexDirection="column">
+    // Rows the footer keeps but nothing fills stay above the rest, so the prompt does not move.
+    <box
+      width="100%"
+      height="100%"
+      flexDirection="column"
+      justifyContent={props.fullscreen ? "flex-start" : "flex-end"}
+    >
       <Show when={props.fullscreen} fallback={printedTail()}>
         <TranscriptView
           transcript={props.transcript}

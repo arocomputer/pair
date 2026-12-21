@@ -173,6 +173,12 @@ export class Footer implements FooterApi {
   private printer: Printer | undefined
   // Rows the footer draws above the prompt then: the end of a reply being written, and the calls that are running.
   private tail = 0
+  // The rows the footer keeps for them. It grows with `tail` at once, but gives rows back only as they are printed, or
+  // when the turn ends. A footer that shrinks moves up the screen, so the prompt would jump at every call.
+  private kept = 0
+  // Rows printed in this tick, which the footer may give back.
+  private freed = 0
+  private settling = false
   // The width the chat was printed at.
   private width: number
   private pending = false
@@ -344,6 +350,7 @@ export class Footer implements FooterApi {
         agentColor: (agent) =>
           agentColor(this.theme().footer, this.agents(), agent ?? this.currentAgentID(), this.miniSettings().mono),
         imagePreview: options.miniConfig.session?.image_preview === true,
+        onPrint: this.handlePrint,
       })
     if (options.splash) this.transcript.splash(options.splash)
 
@@ -399,6 +406,7 @@ export class Footer implements FooterApi {
               transcript: footer.transcript,
               fullscreen: options.fullscreen,
               printing: footer.printer?.live,
+              behind: footer.printer?.behind,
               onTail: footer.syncTail,
               rows: footer.footerRows,
               onSelect: footer.handleSelect,
@@ -465,8 +473,11 @@ export class Footer implements FooterApi {
     this.startupTimer = undefined
     this.setStartup(undefined)
     if (this.isGone) return
+    // The row it had goes as the banner is printed.
+    if (this.printer) this.kept++
     this.applyHeight()
     this.transcript.splash(startup)
+    this.settleFooter()
   }
 
   public get isClosed(): boolean {
@@ -651,6 +662,7 @@ export class Footer implements FooterApi {
     if (prev.phase === "running" && state.phase === "idle") {
       this.flush()
       this.transcript.finish()
+      this.settleFooter()
     }
   }
 
@@ -849,6 +861,7 @@ export class Footer implements FooterApi {
       return
     }
     this.flush()
+    this.kept = this.tail
     this.printer.reset()
   }
 
@@ -884,12 +897,36 @@ export class Footer implements FooterApi {
   private syncTail = (rows: number): void => {
     this.tail = rows
     this.syncFooter()
+    this.settleFooter()
+  }
+
+  // Gives back the rows nothing was printed for, such as a call whose result is shorter than what it showed while it
+  // ran. That moves the prompt up, so it waits until the turn is over and all of it is printed.
+  private settleFooter(): void {
+    if (!this.printer || this.settling || this.kept <= this.tail || this.state().phase !== "idle") return
+    this.settling = true
+    void this.printer.idle().then(() => {
+      this.settling = false
+      if (this.isGone || this.state().phase !== "idle") return
+      this.kept = this.tail
+      this.syncFooter()
+    })
+  }
+
+  private handlePrint = (rows: number): void => {
+    this.freed += rows
+    this.syncFooter()
+    // What drew those rows above the prompt lets go of them next, in this tick.
+    queueMicrotask(() => (this.freed = 0))
   }
 
   // When the chat prints into the terminal, the renderer has only the rows the footer needs.
   private syncFooter(): void {
     if (!this.printer || this.isGone) return
-    const height = Math.max(1, Math.min(this.footerRows() + this.tail, this.renderer.terminalHeight))
+    const given = Math.min(Math.max(0, this.kept - this.tail), this.freed)
+    this.freed -= given
+    this.kept = Math.max(this.tail, this.kept - given)
+    const height = Math.max(1, Math.min(this.footerRows() + this.kept, this.renderer.terminalHeight))
     if (this.renderer.footerHeight !== height) this.renderer.footerHeight = height
   }
 
