@@ -12,7 +12,7 @@ import path from "node:path"
 type Step = { think?: string; say?: string; calls?: Array<{ name: string; args: Record<string, unknown> }> }
 
 // The patches below fit this commit, so later changes to Pair do not break the demo.
-const COMMIT = "2603726"
+const COMMIT = "f3ee10d"
 
 const shell = (command: string) => ({ name: "shell", args: { command } })
 const read = (file: string) => ({ name: "read", args: { path: file } })
