@@ -1,0 +1,42 @@
+{
+  "name": "pair",
+  "version": "0.1.0-dev",
+  "description": "A small, fast terminal interface for OpenCode",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "repository": "github:arocomputer/pair",
+  "scripts": {
+    "prepare": "husky"
+  },
+  "dependencies": {
+    "@clack/prompts": "1.9.0",
+    "@opencode/client": "2.6.6",
+    "@opencode/plugin": "2.6.6",
+    "@opencode/schema": "2.6.6",
+    "@opencode/theme": "2.6.6",
+    "@opencode/util": "2.6.6",
+    "@opentui/core": "0.9.18",
+    "@opentui/keymap": "0.9.18",
+    "@opentui/solid": "0.9.18",
+    "effect": "4.1.0",
+    "fuzzysort": "4.0.2",
+    "immer": "11.2.15",
+    "jsonc-parser": "3.3.1",
+    "solid-js": "1.9.17",
+    "strip-ansi": "8.0.0"
+  },
+  "devDependencies": {
+    "@tsconfig/bun": "1.0.12",
+    "@types/bun": "1.4.5",
+    "husky": "9.1.7"
+  },
+  "patchedDependencies": {
+    "solid-js@1.9.17": "patches/solid-js@1.9.17.patch"
+  },
+  "overrides": {
+    "glob": "15.0.9",
+    "minimatch": "11.0.19",
+    "tar": "8.1.10"
+  }
+}

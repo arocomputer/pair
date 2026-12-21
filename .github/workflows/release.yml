@@ -1,0 +1,266 @@
+name: release
+
+# Releases Pair for macOS and Linux, on GitHub and in the Homebrew tap (arocomputer/homebrew-tap).
+#
+# 1. Run this workflow with a version. It opens the release's pull request.
+# 2. Merge it. Once CI passes on dev, the version is tagged, built and packed on each system.
+# 3. Approve it, from the link in the pull request. Only then is anything published.
+#
+# There is no bot account. What the job's own token pushes starts no workflow, so `prepare` starts the
+# checks itself, and one run goes all the way from the tag to the release. `prepare` and `tag` run the
+# scripts from arocomputer/actions directly, because the actions around them expect a bot. The tap is
+# another repository: TAP_KEY is a deploy key that can write only there, and only a run approved in the
+# Release environment can read it.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version to release, such as v0.1.0
+        required: true
+        type: string
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- runs only after CI passed on a push to dev, on dev's own commit
+    workflows: [ci]
+    types: [completed]
+    branches: [dev]
+
+permissions: {}
+
+concurrency:
+  # Opening a release never waits for one that is being published.
+  group: release-${{ github.event_name }}
+  cancel-in-progress: false
+
+env:
+  GIT_AUTHOR_NAME: github-actions[bot]
+  GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+  GIT_COMMITTER_NAME: github-actions[bot]
+  GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+
+jobs:
+  # Opens the release's pull request, or refreshes it when it is already open.
+  prepare:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: arocomputer/actions
+          ref: 67f8b3af1faeab762e1f272242a28c60f14d8fc1 # release/prepare/v1.3.0
+          path: .actions
+          persist-credentials: false
+      - name: Open the pull request and start its checks
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh auth setup-git
+          .actions/release/prepare/prepare.sh "$TAG" CHANGELOG.md package.json
+          gh workflow run ci.yml --ref "release/$TAG"
+          gh workflow run guard.yml --ref "release/$TAG"
+
+  # Tags the changelog's newest version, unless it is tagged already. Most runs end here.
+  tag:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'dev' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: arocomputer/actions
+          ref: d58ca416996d2d2ff635fd036b509ea83652474d # release/tag/v2.3.0
+          path: .actions
+          persist-credentials: false
+      - id: tag
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          before=$(git tag --points-at HEAD)
+          .actions/release/tag/tag.sh CHANGELOG.md ci.yml
+          after=$(git tag --points-at HEAD)
+          [ "$before" = "$after" ] || echo "tag=$after" >> "$GITHUB_OUTPUT"
+
+  package:
+    name: package (${{ matrix.name }})
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    strategy:
+      matrix:
+        include:
+          - { name: linux amd64, os: ubuntu-latest }
+          - { name: linux arm64, os: ubuntu-24.04-arm }
+          - { name: macos arm64, os: macos-latest }
+          - { name: macos amd64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.tag.outputs.tag }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - name: Build and pack
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: scripts/release/package.sh "$TAG" "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.os }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Comments on the release's pull request with the link to approve it.
+  ready:
+    needs: [tag, package]
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: arocomputer/actions/release/status@c697b590d6093a7b33126543e979812c25f6cddf # release/status/v1.2.0
+        with:
+          tag: ${{ needs.tag.outputs.tag }}
+          state: ready
+          token: ${{ github.token }}
+
+  publish:
+    needs: [tag, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: Release
+      url: https://github.com/${{ github.repository }}/releases/tag/${{ needs.tag.outputs.tag }}
+    permissions:
+      actions: read
+      attestations: write
+      contents: write
+      id-token: write
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.tag.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: arocomputer/actions/release/check@24d9b7646549785cf893840673ccffa15b955b55 # release/check/v1.3.0
+        with:
+          tag: ${{ needs.tag.outputs.tag }}
+          token: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Write the checksums and the formula
+        run: |
+          (cd dist && sha256sum -- *.tar.gz > checksums.txt)
+          scripts/release/formula.sh "$TAG" dist/checksums.txt > "$RUNNER_TEMP/pair.rb"
+          ruby -c "$RUNNER_TEMP/pair.rb"
+      # Proves each archive was built here: gh attestation verify FILE -R arocomputer/pair
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+      - id: notes
+        uses: arocomputer/actions/release/notes@ccf6e77d85a53c09f4c5f303b190362952d9af75 # release/notes/v1.2.0
+        with:
+          tag: ${{ needs.tag.outputs.tag }}
+      - uses: arocomputer/actions/release/publish@d7b94135aeb94882e133a0ddfce05d583f95c29a # release/publish/v1.2.0
+        with:
+          tag: ${{ needs.tag.outputs.tag }}
+          files: |
+            dist/*.tar.gz
+            dist/checksums.txt
+          notes: ${{ steps.notes.outputs.file }}
+          token: ${{ github.token }}
+      # A pre-release, such as v0.2.0-rc.1, stays out of Homebrew.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !contains(needs.tag.outputs.tag, '-') }}
+        with:
+          repository: arocomputer/homebrew-tap
+          ssh-key: ${{ secrets.TAP_KEY }}
+          path: tap
+          persist-credentials: true # zizmor: ignore[artipacked] -- the next step pushes; nothing is uploaded after it
+      - name: Update the Homebrew formula
+        if: ${{ !contains(needs.tag.outputs.tag, '-') }}
+        working-directory: tap
+        run: |
+          cp "$RUNNER_TEMP/pair.rb" Formula/pair.rb
+          git add Formula/pair.rb
+          if git diff --cached --quiet; then echo 'The formula is already current.'; exit; fi
+          git commit -qm "pair $TAG" -m "From https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG."
+          git push -q origin HEAD
+
+  # Installs the release as people will.
+  install:
+    needs: [tag, publish]
+    if: ${{ !contains(needs.tag.outputs.tag, '-') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Install it with Homebrew
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: |
+          PATH="/home/linuxbrew/.linuxbrew/bin:$PATH"
+          brew install arocomputer/tap/pair
+          test "v$(pair --version)" = "$TAG"
+
+  # Turns that comment into where to get the release, or what failed.
+  done:
+    needs: [tag, package, publish, install]
+    if: always() && needs.tag.outputs.tag != ''
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: arocomputer/actions/release/status@c697b590d6093a7b33126543e979812c25f6cddf # release/status/v1.2.0
+        with:
+          tag: ${{ needs.tag.outputs.tag }}
+          state: done
+          links: ${{ !contains(needs.tag.outputs.tag, '-') && 'Homebrew https://github.com/arocomputer/homebrew-tap/blob/main/Formula/pair.rb' || '' }}
+          token: ${{ github.token }}

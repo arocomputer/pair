@@ -1,0 +1,31 @@
+name: triage
+
+# Labels pull requests by the areas they change, issues by their forms' Area and
+# Platform answers, and takes "status: needs info" off when the author replies:
+# https://github.com/arocomputer/actions/tree/main/triage
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] -- reads metadata through the API and never checks out the pull request
+    types: [opened, reopened, synchronize, edited]
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: arocomputer/actions/triage@bad5c8a330ad896e5a96dca2d5d09890b5d43cc8 # triage/v1.2.0
+        with:
+          token: ${{ github.token }}

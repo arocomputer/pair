@@ -1,0 +1,25 @@
+version: 2
+# Every update, across ecosystems, arrives in one pull request a week; the
+# updates workflow titles it by what it updates.
+multi-ecosystem-groups:
+  dependencies:
+    open-pull-requests-limit: 1
+    schedule:
+      interval: weekly
+updates:
+  - package-ecosystem: github-actions
+    labels: [dependencies]
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies
+  - package-ecosystem: bun
+    labels: [dependencies]
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies
+    ignore:
+      # OpenCode's packages need exact versions of these. test/dependencies.test.ts names the version to set.
+      - dependency-name: "@opentui/*"
+      - dependency-name: effect
+      # Patched, so a new version needs a new patch (patches/).
+      - dependency-name: solid-js

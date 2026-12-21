@@ -1,0 +1,96 @@
+// Find mentions again after their text moved.
+import type { PromptMention } from "@opencode/schema"
+import { measureEditText, type WidthMethod } from "@opentui/core"
+type TextRange = {
+  start: number
+  end: number
+}
+
+type MentionItem = {
+  index: number
+  mention: PromptMention
+}
+
+type CandidateRange = TextRange & {
+  offset: number
+}
+
+export function realignPromptMentions(
+  content: string,
+  mentions: readonly (PromptMention | undefined)[],
+  widthMethod: WidthMethod,
+): Array<PromptMention | undefined> {
+  const protectedRanges: TextRange[] = []
+  const aligned = mentions.map((mention) => (mention && !mention.text ? { ...mention } : undefined))
+  const groups = mentions.reduce((result, mention, index) => {
+    if (!mention?.text) return result
+    const group = result.get(mention.text) ?? []
+    group.push({ mention, index })
+    result.set(mention.text, group)
+    return result
+  }, new Map<string, MentionItem[]>())
+
+  for (const [text, items] of [...groups.entries()].sort(
+    ([left], [right]) => right.length - left.length || left.localeCompare(right),
+  )) {
+    const candidates = mentionRanges(content, text, widthMethod)
+    const available = candidates.filter((candidate) => !protectedRanges.some((range) => overlaps(candidate, range)))
+    for (const [item, candidate] of assignMentions(items, available)) {
+      aligned[item.index] = {
+        text,
+        start: candidate.offset,
+        end: candidate.offset + measureEditText(text, { widthMethod }),
+      }
+    }
+    protectedRanges.push(...candidates)
+  }
+
+  return aligned
+}
+
+function mentionRanges(content: string, text: string, widthMethod: WidthMethod): CandidateRange[] {
+  const ranges: CandidateRange[] = []
+  let searchFrom = 0
+  while (true) {
+    const start = content.indexOf(text, searchFrom)
+    if (start === -1) return ranges
+    ranges.push({ start, end: start + text.length, offset: measureEditText(content.slice(0, start), { widthMethod }) })
+    searchFrom = start + text.length
+  }
+}
+
+function assignMentions(items: MentionItem[], candidates: CandidateRange[]) {
+  const ordered = items.toSorted((left, right) => left.mention.start - right.mention.start || left.index - right.index)
+  const memo = new Map<string, { matches: number; cost: number; pairs: Array<[MentionItem, CandidateRange]> }>()
+
+  function solve(
+    item: number,
+    candidate: number,
+  ): { matches: number; cost: number; pairs: Array<[MentionItem, CandidateRange]> } {
+    if (item >= ordered.length || candidate >= candidates.length) return { matches: 0, cost: 0, pairs: [] }
+    const key = `${item}:${candidate}`
+    const cached = memo.get(key)
+    if (cached) return cached
+
+    const tail = solve(item + 1, candidate + 1)
+    const current = ordered[item]!
+    const range = candidates[candidate]!
+    const matched = {
+      matches: tail.matches + 1,
+      cost: tail.cost + Math.abs(range.offset - current.mention.start),
+      pairs: [[current, range] as [MentionItem, CandidateRange], ...tail.pairs],
+    }
+    const result = [matched, solve(item + 1, candidate), solve(item, candidate + 1)].reduce((best, next) => {
+      if (next.matches !== best.matches) return next.matches > best.matches ? next : best
+      return next.cost < best.cost ? next : best
+    })
+    memo.set(key, result)
+    return result
+  }
+
+  return solve(0, 0).pairs
+}
+
+function overlaps(left: TextRange, right: TextRange) {
+  return left.start < right.end && left.end > right.start
+}
