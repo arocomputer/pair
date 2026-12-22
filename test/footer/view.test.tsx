@@ -319,6 +319,8 @@ test.skipIf(process.platform === "win32").each([
   { width: 24, height: 8, mono: false, preview: true },
   { width: 80, height: 24, mono: true, preview: true },
   { width: 80, height: 24, mono: false, preview: false },
+  // Not set, in a terminal that draws no real pictures.
+  { width: 80, height: 24, mono: false, preview: undefined },
 ])(
   "mini pastes, previews, submits, and recalls an image ($width x $height, mono=$mono, preview=$preview)",
   async (options) => {
@@ -343,10 +345,10 @@ test.skipIf(process.platform === "win32").each([
         if (!(image instanceof ImageRenderable)) throw new Error("Image preview missing")
         await image.loadPromise
         expect(image.image?.width).toBe(96)
-        expect(image.fit).toBe("fit")
-        expect(image.width).toBeGreaterThan(0)
-        expect(image.height).toBeGreaterThan(0)
-        expect(image.height).toBeLessThanOrEqual(4)
+        await app.renderOnce()
+        // As wide as its shape asks for: twice its height, in cells that are twice as high as wide.
+        expect(image.height).toBeGreaterThanOrEqual(3)
+        expect(image.width).toBe(image.height * 4)
         expect(image.x + image.width).toBeLessThanOrEqual(options.width)
         await app.mockInput.typeText("x")
         app.mockInput.pressKey("BACKSPACE")

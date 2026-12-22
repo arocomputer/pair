@@ -40,6 +40,8 @@ Mini runs on its own
   `mouse: false` setting leaves the mouse to the terminal.
 - Click in the prompt to move the cursor there. When the chat prints into the terminal, that takes one that passes on
   clicks, such as Ghostty or kitty.
+- A pasted image shows above the prompt until you send it, in a terminal that draws pictures, such as Rex, Ghostty or
+  kitty. `prompt.image_preview: false` in `cli.json` turns it off.
 
 ### Improved
 
@@ -71,6 +73,7 @@ Mini runs on its own
 
 ### Fixed
 
+- Images in the chat, which `session.image_preview` turns on, print at a size you can see.
 - A code block added in a diff no longer colours the removed rows beside it as code.
 - A pasted image shows as `[Image 1]` in your message, without its file name on a row below.
 - The `@` and `/` menus close when the cursor leaves the word they complete. Enter could replace the text in between.

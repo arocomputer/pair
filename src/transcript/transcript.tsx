@@ -681,10 +681,13 @@ function Picture(props: {
     if (!image || !native) return
     const cells = renderer.resolution
     const fitted = image.getFittedSize(
-      Math.min(width, cells?.width ? Math.max(1, Math.floor((native.width * renderer.width) / cells.width)) : Infinity),
+      Math.min(
+        width,
+        cells?.width ? Math.max(1, Math.floor((native.width * renderer.terminalWidth) / cells.width)) : Infinity,
+      ),
       Math.min(
         props.rows(),
-        cells?.height ? Math.max(1, Math.floor((native.height * renderer.height) / cells.height)) : Infinity,
+        cells?.height ? Math.max(1, Math.floor((native.height * renderer.terminalHeight) / cells.height)) : Infinity,
       ),
       image.cellAspectRatio,
     )

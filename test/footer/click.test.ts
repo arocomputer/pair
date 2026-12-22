@@ -5,7 +5,8 @@ import { TextareaRenderable } from "@opentui/core"
 import { Writable } from "node:stream"
 import { createClicks } from "../../src/footer/click"
 
-const START = "\x1b]133;A;redraw=0;click_events=1\x07"
+// Only the later rows of a prompt (`k=s`) leave the status that Mini reports to Rex alone.
+const START = "\x1b]133;A;k=s;redraw=0;click_events=1\x07"
 
 async function setup(terminal: string) {
   const output: string[] = []

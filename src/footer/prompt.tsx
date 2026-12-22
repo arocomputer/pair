@@ -7,8 +7,11 @@ import {
   decodePasteBytes,
   fg,
   measureEditText,
+  resolveImageRenderProtocol,
   stripAnsiSequences,
+  type CliRenderer,
   type ColorInput,
+  type ImageRenderable,
   type KeyEvent,
   type PasteEvent,
   type TextareaRenderable,
@@ -72,12 +75,15 @@ const AUTOCOMPLETE_ROWS = MENU_ROWS
 export const TEXTAREA_MIN_ROWS = 1
 const TEXTAREA_MAX_ROWS = 6
 export const PROMPT_MAX_ROWS = TEXTAREA_MAX_ROWS + AUTOCOMPLETE_ROWS
+const IMAGE_ROWS = 4
+const IMAGE_MAX_COLUMNS = 24
 
 export function promptLayout(height: number, lines = TEXTAREA_MIN_ROWS, options = 0, statusRows = 1, images = false) {
   const padding = height >= PROMPT_MAX_ROWS + 4 ? 1 : 0
   // Reserve status and, where possible, one transcript row.
   const available = Math.max(1, height - 1 - statusRows - padding * 2)
-  const preview = images && options === 0 ? Math.min(4, available - Math.min(TEXTAREA_MAX_ROWS, Math.max(1, lines))) : 0
+  const preview =
+    images && options === 0 ? Math.min(IMAGE_ROWS, available - Math.min(TEXTAREA_MAX_ROWS, Math.max(1, lines))) : 0
   const imageRows = preview >= 3 ? preview : 0
   const textarea = Math.max(1, Math.min(TEXTAREA_MAX_ROWS, available - imageRows - (options > 0 ? 1 : 0)))
   const rows = Math.min(textarea, Math.max(1, lines))
@@ -223,6 +229,30 @@ export function selectedCommand(text: string, command: Prompt["command"]) {
   }
 }
 
+/** A picture above the prompt: its rows are fixed and its width follows its shape, cut at the sides past the widest. */
+function Preview(props: { id: string; source: string; rows: number; theme: FooterTheme }) {
+  let image: ImageRenderable | undefined
+  const [failed, setFailed] = createSignal(false)
+  // Columns for each row, known once the picture has loaded.
+  const [shape, setShape] = createSignal(2)
+  return (
+    <Show when={!failed()} fallback={<text fg={props.theme.muted}>No preview</text>}>
+      <image
+        id={props.id}
+        ref={(node: ImageRenderable) => (image = node)}
+        source={props.source}
+        fit="cover"
+        protocol="auto"
+        width={Math.max(2, Math.min(IMAGE_MAX_COLUMNS, Math.round(props.rows * shape())))}
+        height="100%"
+        flexShrink={1}
+        onLoad={(loaded) => setShape((loaded.width / loaded.height) * (image?.cellAspectRatio ?? 2))}
+        onError={() => setFailed(true)}
+      />
+    </Show>
+  )
+}
+
 export function PromptBody(props: {
   theme: () => FooterTheme
   background: () => ColorInput
@@ -300,24 +330,14 @@ export function PromptBody(props: {
                 .slice(0, 3)
                 .map((image) => image.uri)}
             >
-              {(image, index) => {
-                const [failed, setFailed] = createSignal(false)
-                return (
-                  <box width={props.layout().images * 2} height="100%" flexShrink={1}>
-                    <Show when={!failed()} fallback={<text fg={props.theme().muted}>No preview</text>}>
-                      <image
-                        id={`mini-prompt-image-${index()}`}
-                        source={image}
-                        fit="fit"
-                        protocol="auto"
-                        width="100%"
-                        height="100%"
-                        onError={() => setFailed(true)}
-                      />
-                    </Show>
-                  </box>
-                )
-              }}
+              {(image, index) => (
+                <Preview
+                  id={`mini-prompt-image-${index()}`}
+                  source={image}
+                  rows={props.layout().images}
+                  theme={props.theme()}
+                />
+              )}
             </For>
             <Show when={props.images().length > 3}>
               <text fg={props.theme().muted} wrapMode="none" truncate>
@@ -353,6 +373,11 @@ export function PromptBody(props: {
       </box>
     </box>
   )
+}
+
+/** Whether the terminal shows real pictures. The blocks that stand in for them say nothing in a few rows. */
+function drawsImages(renderer: CliRenderer) {
+  return resolveImageRenderProtocol("auto", renderer.capabilities, renderer.resolution !== null) !== "blocks"
 }
 
 export function createPromptState(input: PromptInput): PromptState {
@@ -596,7 +621,7 @@ export function createPromptState(input: PromptInput): PromptState {
       lines(),
       visible() ? Math.max(1, options().length) : 0,
       statusRows(),
-      input.imagePreview === true && !input.mono() && !shell() && images().length > 0,
+      images().length > 0 && !input.mono() && !shell() && (input.imagePreview ?? drawsImages(renderer)),
     )
   })
   const menu = createMenuState({ count: () => options().length, limit: () => Math.max(1, layout().menu) })

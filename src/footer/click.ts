@@ -19,11 +19,12 @@ const each = (rows: Rows, value: (index: number) => string) =>
 // Ends the prompt, so what is written next is not part of it.
 const END = "\x1b]133;D\x07"
 
-// Ghostty wants a mark on the cursor's row. Kitty sends clicks from the cursor's row down, not the ones above it.
-const mark = (rows: Rows) => each(rows, (index) => `A;${index > 0 ? "k=s;" : ""}redraw=0;click_events=1`) + END
+// As the later rows of a prompt (`k=s`), which take clicks too. A first row would say that the program before it is over,
+// and Rex then drops the status that Mini reports. Kitty sends clicks from the cursor's row down, not the ones above it.
+const mark = (rows: Rows) => each(rows, () => "A;k=s;redraw=0;click_events=1") + END
 
 // First back to how a shell that asks for nothing finds the terminal, since its prompt comes after Mini's.
-const unmark = (rows: Rows) => each({ ...rows, count: 1 }, () => "A;redraw=1;cl=line") + each(rows, () => "C") + END
+const unmark = (rows: Rows) => each({ ...rows, count: 1 }, () => "A;k=s;redraw=1;cl=line") + each(rows, () => "C") + END
 
 /** Keeps the focused text field marked while it has text, and moves its cursor on a click. Returns what ends that. */
 export function createClicks(renderer: CliRenderer): () => void {
