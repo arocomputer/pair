@@ -633,3 +633,27 @@ test("full screen: the prompt moves up only when the turn is over", async () => 
     app.renderer.destroy()
   }
 })
+
+test("full screen: a new session starts at the top, also when the last one was scrolled up", async () => {
+  const app = await setup({ mono: false })
+  const say = (text: string) => app.footer.append({ kind: "system", text, phase: "start", source: "system" })
+  try {
+    for (let index = 0; index < 60; index += 1) say(`old ${index}`)
+    const full = await screen(app)
+    app.mockInput.pressKey("\x1b[5~")
+    expect(await screen(app)).not.toBe(full)
+
+    app.footer.clear()
+    for (let index = 0; index < 60; index += 1) say(`new ${index}`)
+    const frame = await screen(app)
+    expect(frame).not.toContain("old")
+    expect(frame).toContain("new 59")
+
+    app.footer.clear()
+    say("only")
+    expect((await screen(app)).split("\n")[0]).toContain("only")
+  } finally {
+    app.footer.destroy()
+    app.renderer.destroy()
+  }
+})

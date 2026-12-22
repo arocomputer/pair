@@ -34,6 +34,7 @@ Mini runs on its own
 - Mini draws the chat on a screen of its own. The prompt starts right below the chat and moves down until the screen is
   full. Turn off Full screen in `/settings`, or start with `--no-fullscreen`, and the chat prints into your terminal,
   which scrolls, selects and searches it as it does everything else.
+- In full screen, `/new` starts with an empty screen.
 - In full screen, the wheel, PageUp and PageDown scroll the chat, ctrl+home and ctrl+end go to its start and end, and
   new replies leave you where you are while you read further up. When you quit, the chat stays in the terminal.
 - In full screen, dragging over the chat copies what you selected, and ctrl+x f finds text in it. OpenCode's

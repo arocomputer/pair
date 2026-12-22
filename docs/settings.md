@@ -24,8 +24,8 @@ A reply that arrives all at once is written out at reading speed. `"animations":
 ## Where the chat goes
 
 By default Mini has a screen of its own. The chat starts at the top with the prompt right below it, and the prompt moves
-down until the screen is full. Mini scrolls the chat, copies what you drag over, and finds text with ctrl+x f. When you
-quit, the chat is printed into your terminal.
+down until the screen is full. Mini scrolls the chat, copies what you drag over, and finds text with ctrl+x f. `/new`
+clears the screen. When you quit, the chat you are in is printed into your terminal.
 
 Turn off Full screen in `/settings`, or start with `mini --no-fullscreen`, and the chat prints into your terminal as it
 goes. It is your terminal's from then on: you scroll, select and search it the way you do any other output. A change in

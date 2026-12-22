@@ -908,12 +908,15 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<Restart
                   first: true,
                 },
               })
-              footer.append({
-                kind: "system",
-                text: `new session ${state.sessionID}`,
-                phase: "final",
-                source: "system",
-              })
+              // What is printed in the terminal stays there, so a line says where the new session starts.
+              if (resolveSettings(await miniConfigTask).fullscreen) await shell.clearChat()
+              else
+                footer.append({
+                  kind: "system",
+                  text: `new session ${state.sessionID}`,
+                  phase: "final",
+                  source: "system",
+                })
               // Connect to the new session now, so its events arrive before the first prompt.
               void ensureStream().catch(() => {})
             } catch (error) {

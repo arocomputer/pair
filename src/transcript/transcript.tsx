@@ -342,10 +342,13 @@ export function TranscriptView(props: {
   const room = createMemo(() => Math.max(0, term().height - props.footer()))
   // The rows it keeps while a turn runs.
   const [kept, setKept] = createSignal(0)
-  createEffect(() => {
-    if (!props.busy() || props.transcript.items().length === 0) setKept(0)
-  })
   const [mode, setMode] = createSignal<Mode>({ follow: true })
+  createEffect(() => {
+    const empty = props.transcript.items().length === 0
+    if (!props.busy() || empty) setKept(0)
+    // Another chat starts at its own end, also when this one was scrolled.
+    if (empty) setMode({ follow: true })
+  })
   const [measured, setMeasured] = createSignal(0)
   // Heights at the current width, from the last layout. Entries off screen keep theirs until the width changes.
   const heights = new Map<number, number>()
