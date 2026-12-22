@@ -25,6 +25,7 @@ export type Options = {
   miniConfig?: StartInput["miniConfig"]
   config?: StartInput["config"]
   updater?: StartInput["updater"]
+  restored?: StartInput["restored"]
   paths: { home: string; state: string; log: string }
 }
 
@@ -32,10 +33,11 @@ type Model = StartInput["model"]
 
 class InputError extends Error {}
 
+/** Runs until the user leaves. Returns what to open again when Pair is to restart. */
 export async function openSession(input: Options) {
   try {
     validate(input)
-    await withStdin(async (terminal) => {
+    return await withStdin(async (terminal) => {
       const initialInput = mergeInput(process.stdin.isTTY ? undefined : await text(process.stdin), input.prompt)
       const frontendTask = import("../runtime/runtime")
       const directory = process.cwd()
@@ -122,6 +124,7 @@ export async function openSession(input: Options) {
         miniConfig: input.miniConfig,
         config: input.config,
         updater: input.updater,
+        restored: input.restored,
       })
     })
   } catch (error) {

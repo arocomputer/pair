@@ -1,6 +1,3 @@
-<p align="center">
-  <img src=".github/brand/wordmark.svg" alt="Pair">
-</p>
 <p align="center">A terminal interface for OpenCode.</p>
 
 Pair is built on [OpenCode](https://opencode.ai). Your models, logins, tools and chats are OpenCode's, and so are your

@@ -58,13 +58,16 @@ OpenCode named these settings for its mini mode, and Pair reads the same block.
 | `tools`        | `show`, `hide`   | Tool calls and the text before them                                  |
 | `shell_output` | `show`, `hide`   | The raw output of commands the model runs                            |
 | `turn_summary` | `show`, `hide`   | The line under a finished turn: agent, model and how long it took    |
-| `footer`       | `show`, `hide`   | Activity, model and context details in the status line               |
+| `footer`       | `show`, `hide`   | Activity, model and context details in the status line. Updates show either way |
 | `splash`       | `show`, `hide`   | The banners when a chat starts and when Pair closes                  |
 | `work_spinner` | a spinner's name | The animation while the model works                                  |
 | `mono`         | `true`, `false`  | Plain ASCII with no colour                                           |
 | `fullscreen`   | `true`, `false`  | Draw the chat on a screen of Pair's own. This one is Pair's alone    |
 | `replay`       | `true`, `false`  | Restore the chat's history on resume                                 |
 | `replay_limit` | a number         | How many of the newest messages to restore                           |
+
+`splash`, `work_spinner`, `mono`, `replay` and `replay_limit` are not in `/settings`. Set them in the file; they apply
+the next time you start Pair.
 
 ## Themes and keys
 

@@ -18,7 +18,11 @@ Pair runs on its own
 
 - Run `pair` on its own. It uses your installed OpenCode for models, logins and tools, and shares its chats and settings.
 - No OpenCode yet? Pair offers to install it. It works with OpenCode 2.0 and newer.
-- `/update` opens OpenCode's update box. It installs the newest version and restarts the server while you stay in the chat.
+- `/update` updates Pair and OpenCode together. The right end of the status line says which has a new version. You choose
+  when to restart, and Pair comes back in the same chat with what you were typing.
+- `/models`, `/agents`, `/thinking` and `/status` work from the prompt. So do OpenCode's keys: ctrl+x m for models, a for
+  agents, n for a new session and s for status.
+- Your favorite models from OpenCode are at the top of the model menu. ctrl+f there adds or removes one.
 - `/copy` copies the last reply as it was written, without borders or broken lines. The ctrl+p menu also copies the last
   code block and your last message.
 - ctrl+o opens the last command's output or the last change in full, above the prompt. tab goes to older ones.
@@ -32,6 +36,9 @@ Pair runs on its own
 
 ### Improved
 
+- Shorter menus. `/quit` and `/q` still work, but only `/exit` is listed. Splash, Work spinner and Monochrome UI moved out
+  of `/settings` and are set in `cli.json`.
+- Pair looks like OpenCode's Mini again: its name, its mark and its terminal title.
 - Tools are easier to follow. What is running shows above the prompt, with the end of a command's output, and leaves a
   short result in the chat: files read as one line, commands with how they ended, edits with their changes. A failed
   command keeps the end of its output.
@@ -54,6 +61,8 @@ Pair runs on its own
 
 ### Fixed
 
+- The prompt no longer drops a row just after Pair starts.
+- ctrl+c closes the agent menu, as it does the others.
 - A `!` command that fails prints its output in full rows. They could run together.
 - Closing the terminal window closes Pair. It could keep running and use half a CPU core.
 - The first line of a reply uses the full width.

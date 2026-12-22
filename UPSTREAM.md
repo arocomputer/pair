@@ -17,6 +17,7 @@ Ported later, from `97df9afd65eb2dce85f3ebb666d13addb7cf764b`:
 | `src/component/progress.tsx`  | `packages/cli/src/services/update-preflight.tsx`                |
 | `src/component/shimmer.tsx`   | `packages/tui/src/component/{shimmer-text.tsx,masked-text.ts}`  |
 | `src/footer/update.tsx`       | `packages/tui/src/component/dialog-update.tsx`                  |
+| `src/footer/view.tsx` (the update notice) | `packages/tui/src/routes/home.tsx`                  |
 | `src/chat/update.ts`          | `packages/tui/src/context/update-notification.tsx`              |
 | `src/chat/copy.ts`            | `packages/tui/src/routes/session/index.tsx` (`messages.copy`)   |
 

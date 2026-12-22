@@ -30,12 +30,16 @@ needed. Pair never stops or replaces a service that is already running.
 | Command                 | What it does                                             |
 | ----------------------- | -------------------------------------------------------- |
 | `/new`                  | Start a new session                                      |
+| `/models`               | Switch model, with your favorites at the top             |
+| `/agents`               | Switch agent                                             |
+| `/thinking`             | Switch the model's variant: how much it thinks           |
+| `/status`               | Show the agent, model and context usage                  |
 | `/compact`              | Compact older session context to free space              |
 | `/copy`                 | Copy the last reply, as it was written                   |
 | `/editor`               | Write the prompt in your `$VISUAL` or `$EDITOR`          |
 | `/settings`             | Choose how much the chat shows                           |
-| `/update`               | Check for OpenCode updates, and install one              |
-| `/exit`, `/quit`, `/q`  | Close Pair                                               |
+| `/update`               | Update Pair and OpenCode, then restart in the same chat  |
+| `/exit`                 | Close Pair. `/quit` and `/q` do too                      |
 
 Commands you've added to OpenCode show in the same list.
 
@@ -50,7 +54,13 @@ These are the defaults. They come from OpenCode's `cli.json`, so a key you chang
 | ctrl+p                  | Open the menu of commands                                           |
 | ctrl+o                  | Open the last command's output or the last change in full           |
 | tab, with that open     | Go to an older one                                                  |
+| ctrl+x m                | Switch model                                                        |
+| ctrl+x a                | Switch agent                                                        |
+| ctrl+t                  | Go to the model's next variant                                      |
+| ctrl+x n                | Start a new session, keeping what you were typing                   |
+| ctrl+x s                | Show the agent, model and context usage                             |
 | ctrl+x e                | Write the prompt in your editor                                     |
+| ctrl+f, in the model menu | Make a model a favorite, or no longer one                         |
 | ctrl+l                  | Clear the screen                                                    |
 | ctrl+c, ctrl+d          | Close Pair                                                          |
 

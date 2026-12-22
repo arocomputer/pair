@@ -1,49 +1,77 @@
-// Updates to OpenCode. Pair asks the same address OpenCode does, and leaves the installing to `opencode upgrade`.
+// Updates to Pair and OpenCode. For OpenCode, Pair asks the same address OpenCode does, and leaves the installing to
+// `opencode upgrade`. Pair's own releases are in `release.ts`.
 import { Service } from "@opencode/client/service"
 import { parse } from "jsonc-parser"
-import { execFile, spawn } from "node:child_process"
+import { execFile } from "node:child_process"
 import { readFile, realpath } from "node:fs/promises"
 import path from "node:path"
 import { promisify, stripVTControlCharacters } from "node:util"
-import type { UpdateNotice, Updater } from "../chat/types"
+import type { Release, Updater } from "../chat/types"
 import { readJson, writeJsonAtomic } from "../base/persistence"
+import { createReleases, run } from "./release"
 import { readVersion } from "./startup"
 
-/** `restart` is for the shared background service. A private server ends with Pair, so the update waits for the next. */
-export function createUpdater(input: { config: string; state: string; restart: boolean }): Updater {
+/**
+ * `server` says whose the server is: the background service every program shares, a private one that ends with Pair, or
+ * a remote one, which is updated where it runs.
+ */
+export function createUpdater(input: {
+  config: string
+  state: string
+  server: "shared" | "private" | "remote"
+}): Updater {
   const file = path.join(input.state, "pair", "skipped-updates.json")
   const skipped = () => readJson<string[]>(file).catch((): string[] => [])
-  const check = async (server: string): Promise<UpdateNotice | undefined> => {
-    const installed = await installedRelease()
-    const latest = await latestVersion(installed ?? server)
-    if (!isRelease(installed) || !isRelease(latest)) return
-    if (latest !== installed) return { type: "available", version: latest }
-    // Another OpenCode may have installed it while this server kept running.
-    if (isRelease(server) && installed !== server) return { type: "installed", version: installed }
+  // OpenCode's versions are saved bare, as they were before Pair had updates of its own.
+  const key = (release: Release) => (release.program === "Pair" ? `pair:${release.to}` : release.to)
+  const pair = createReleases()
+  const remote = input.server === "remote"
+  const check = async (server: string) => {
+    const looks = await Promise.allSettled([pair.check(), remote ? undefined : checkOpenCode(server)])
+    const found = looks.flatMap((look) => (look.status === "fulfilled" && look.value ? [look.value] : []))
+    const failed = looks.find((look) => look.status === "rejected")
+    if (failed && !found.length) throw failed.reason
+    return found
   }
   return {
+    remote,
     check,
     async notice(server) {
-      if (await checksDisabled(input.config)) return
-      const found = await check(server)
-      return found && !(await skipped()).includes(found.version) ? found : undefined
+      if (await checksDisabled(input.config)) return []
+      const [found, skip] = await Promise.all([check(server), skipped()])
+      return found.filter((release) => !skip.includes(key(release)))
     },
-    async skip(version) {
-      await writeJsonAtomic(file, [...(await skipped()), version].slice(-100))
+    async skip(releases) {
+      await writeJsonAtomic(file, [...(await skipped()), ...releases.map(key)].slice(-100))
     },
-    async install() {
-      await upgrade()
+    async install(release) {
+      if (release.program === "Pair") return pair.install(release.to)
+      await run("opencode", ["upgrade"]).catch((error: Error) => {
+        throw new Error(upgradeError(error.message))
+      })
       return installedRelease()
     },
-    restart: input.restart
-      ? async (onStart) => {
-          // The handoff keeps open terminals alive. The session's own reconnect may start the server first; both find it.
-          await Service.stop({ pty: "handoff" })
-          onStart()
-          await Service.ensure()
-        }
-      : undefined,
+    restart:
+      input.server === "shared"
+        ? async (onStart) => {
+            // The handoff keeps open terminals alive. The session's own reconnect may start the server first; both find
+            // it.
+            await Service.stop({ pty: "handoff" })
+            onStart()
+            await Service.ensure()
+          }
+        : undefined,
   }
+}
+
+async function checkOpenCode(server: string): Promise<Release | undefined> {
+  const installed = await installedRelease()
+  const latest = await latestVersion(installed ?? server)
+  if (!isRelease(installed) || !isRelease(latest)) return
+  if (latest !== installed) return { program: "OpenCode", from: server, to: latest, installed: false }
+  // Another OpenCode may have installed it while this server kept running.
+  if (isRelease(server) && installed !== server)
+    return { program: "OpenCode", from: server, to: installed, installed: true }
 }
 
 // Leaves the interface responsive, unlike `installedVersion`. Not `Bun.spawn`: it searches the PATH Pair was started
@@ -81,17 +109,6 @@ async function latestVersion(current: string): Promise<string | undefined> {
   if (!response.ok) throw new Error(`Could not check for updates (HTTP ${response.status})`)
   const data = await response.json()
   return core ? data.versions?.stable : data.version
-}
-
-function upgrade() {
-  return new Promise<void>((resolve, reject) => {
-    const child = spawn("opencode", ["upgrade"], { stdio: ["ignore", "pipe", "pipe"] })
-    let output = ""
-    child.stdout.on("data", (data) => (output += data))
-    child.stderr.on("data", (data) => (output += data))
-    child.once("error", reject)
-    child.once("close", (code) => (code === 0 ? resolve() : reject(new Error(upgradeError(output)))))
-  })
 }
 
 /** The error in what `opencode upgrade` printed. It draws a frame: `\u25a0` starts the error and `\u2514` ends the frame. */

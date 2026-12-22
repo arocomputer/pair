@@ -14,7 +14,7 @@ import { resolveSettings, resolveModelInfo, resolveModelInfoStrict, resolveConfi
 import { createLifecycle } from "./lifecycle"
 import { cycleVariant, formatModelLabel, resolveVariant } from "../chat/variant"
 import { verbosityPreset } from "../chat/verbosity"
-import type { Host, Settings, Launch, Prompt, Provider, MiniConfig, Updater } from "../chat/types"
+import type { Host, Settings, Launch, Prompt, Provider, MiniConfig, Restart, Updater } from "../chat/types"
 
 type BootContext = Pick<Launch, "sdk" | "agent" | "model" | "variant"> & {
   location: LocationRef
@@ -43,6 +43,8 @@ type RuntimeInput = {
   miniConfig?: MiniConfig | Promise<MiniConfig>
   config?: Pick<Config.Interface, "update">
   updater?: Updater
+  /** This Pair took over from one that restarted, which left the chat in the terminal. */
+  restored?: { draft?: Prompt; notice?: string }
 }
 
 export type StartInput = {
@@ -61,6 +63,8 @@ export type StartInput = {
   miniConfig?: MiniConfig | Promise<MiniConfig>
   config?: Pick<Config.Interface, "update">
   updater?: Updater
+  /** This Pair took over from one that restarted, which left the chat in the terminal. */
+  restored?: { draft?: Prompt; notice?: string }
 }
 
 type StreamTransportModule = Pick<
@@ -162,7 +166,7 @@ function abortable<A>(task: Promise<A>, signal: AbortSignal): Promise<A | undefi
 //
 // Files only attach on the first prompt turn -- after that, includeFiles
 // flips to false so subsequent turns don't re-send attachments.
-async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<void> {
+async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<Restart | undefined> {
   const start = input.host.startup.now()
   const log = input.host.diagnostics.trace
   const config = input.config
@@ -199,8 +203,13 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<void> {
     const stream = await state.stream
     stream.handle.settleForm?.(sessionID, formID)
   }
+  let restart: { draft?: Prompt } | undefined
   const update = createUpdate({
     updater: input.updater,
+    relaunch: (draft) => {
+      restart = { draft }
+      footer.close()
+    },
     version: () => state.sdk.server.info().then((info) => info.version),
   })
   const shell = await (deps.createLifecycle ?? createLifecycle)({
@@ -359,6 +368,7 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<void> {
       return true
     },
     update,
+    restored: input.restored,
     onCopy: async (target) => {
       if (!state.sessionID) return
       const page = await state.sdk.message.list(
@@ -409,6 +419,8 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<void> {
     clientController = new AbortController()
     modelAttempt?.abort()
     if (modelLoadStarted && !state.model) void requestModelLoad()
+    // Another window may have updated and restarted the server.
+    if (state.sessionID) void update.look()
   }
 
   const clientAttempt = (signal?: AbortSignal): ClientAttempt => ({
@@ -739,27 +751,30 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<void> {
         throw new Error("runtime closed")
       }
 
-      const handle = await mod.createTransport({
-        sdk: state.sdk,
-        reconnect: input.reconnect,
-        onClient: updateClient,
-        location: state.location,
-        sessionID: state.sessionID,
-        thinking: () => configState.current.thinking === "show",
-        tools: () => configState.current.tools === "show",
-        fullTools: () => configState.current.shell_output === "show",
-        replay: input.replay,
-        replayLimit: input.replayLimit,
-        footer,
-        onSessionTitle: (title) => {
-          state.sessionTitle = title
-          shell.setTitle(title)
-        },
-        trace: log,
-        onCatalogRefresh: requestCatalogRefresh,
-        contextLimit: (model) =>
-          state.providers.find((provider) => provider.id === model.providerID)?.models[model.modelID]?.limit?.context,
-      })
+      const handle = await mod
+        .createTransport({
+          sdk: state.sdk,
+          reconnect: input.reconnect,
+          onClient: updateClient,
+          location: state.location,
+          sessionID: state.sessionID,
+          thinking: () => configState.current.thinking === "show",
+          tools: () => configState.current.tools === "show",
+          fullTools: () => configState.current.shell_output === "show",
+          replay: input.replay,
+          replayLimit: input.replayLimit,
+          footer,
+          onSessionTitle: (title) => {
+            state.sessionTitle = title
+            shell.setTitle(title)
+          },
+          trace: log,
+          onCatalogRefresh: requestCatalogRefresh,
+          contextLimit: (model) =>
+            state.providers.find((provider) => provider.id === model.providerID)?.models[model.modelID]?.limit?.context,
+        })
+        // An error is printed too, so a chat that can't load must not hold up what follows it.
+        .finally(() => input.restored && footer.event({ type: "restored" }))
       if (footer.isClosed) {
         await handle.close()
         throw new Error("runtime closed")
@@ -962,16 +977,27 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<void> {
 
     await shell.close({
       showExit: state.shown && !!state.sessionID,
+      restart: !!restart,
       sessionTitle: state.sessionTitle,
       sessionID: state.sessionID,
       history: state.history,
     })
   }
+  return (
+    restart && {
+      sessionID: state.sessionID,
+      model: state.model,
+      variant: state.activeVariant,
+      agent: state.agent,
+      draft: restart.draft,
+    }
+  )
 }
 
 // Deferred mode paints before session resolution. The caller may back the
 // generated client with a transport that is still acquiring a daemon.
-export async function startMini(input: StartInput, deps?: RuntimeDeps): Promise<void> {
+// Returns what to open again when Pair ends to restart.
+export async function startMini(input: StartInput, deps?: RuntimeDeps): Promise<Restart | undefined> {
   const sdk = input.sdk
 
   return run(
@@ -984,6 +1010,7 @@ export async function startMini(input: StartInput, deps?: RuntimeDeps): Promise<
       miniConfig: input.miniConfig,
       config: input.config,
       updater: input.updater,
+      restored: input.restored,
       reconnect: input.reconnect,
       resolveSession: input.target,
       createSession: input.createSession,

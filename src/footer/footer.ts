@@ -7,11 +7,12 @@
 // Ctrl-C clears a draft first. Interrupting and exiting take two presses within 5 seconds.
 import { CliRenderEvents, type CliRenderer, type OptimizedBuffer } from "@opentui/core"
 import { render } from "@opentui/solid"
-import { batch, createComponent, createRoot, createSignal, type Accessor, type Setter } from "solid-js"
+import { createComponent, createRoot, createSignal, type Accessor, type Setter } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { Keymap } from "../context/keymap"
 import { createProgramStatus } from "../context/status"
 import { Locale } from "../base/locale"
+import { favoriteModels, preferenceKey, type PreferredModel } from "../base/preference"
 import { SUBAGENT_PANEL_ROWS, panelLayout } from "./command"
 import { SUBAGENT_INSPECTOR_ROWS } from "./subagent"
 import { TEXTAREA_MIN_ROWS, promptLayout } from "./prompt"
@@ -28,6 +29,7 @@ import { modelInfo } from "../chat/variant"
 import { turnSummaryCommit } from "../chat/summary"
 import { SEED_LAUNCH } from "../ui/motion"
 import type {
+  Host,
   FooterApi,
   FooterEvent,
   FooterPatch,
@@ -69,6 +71,8 @@ type FooterOptions = {
   // The banner the chat starts with, drawn at once, or after `startup` animates it.
   splash?: { version: string; detail: string }
   startup?: { version: string; detail: string }
+  /** This Pair took over from one that restarted: the chat is in the terminal, and `draft` was being written. */
+  restored?: { draft?: Prompt; notice?: string }
   /** The chat on a screen of Pair's own. Otherwise it prints into the terminal, and the footer is all Pair draws. */
   fullscreen: boolean
   agent: string | undefined
@@ -83,7 +87,6 @@ type FooterOptions = {
     current: Settings
     update?: (change: SettingChange) => Promise<Settings>
   }
-  onMonoChange?: (mono: boolean) => void
   onPermissionReply: (input: PermissionReply) => void | Promise<void>
   onFormReply: (input: FormReply) => void | Promise<void>
   onFormCancel: (input: FormCancel) => void | Promise<void>
@@ -93,6 +96,8 @@ type FooterOptions = {
   onVariantSelect?: (variant: string | undefined) => CycleResult | void | Promise<CycleResult | void>
   onInterrupt?: () => void
   update?: Update
+  /** The favorite models, which OpenCode shares. */
+  favorites?: Pick<Host["preferences"], "favorites" | "setFavorite">
   /** The text to copy, or nothing when the session has none of that kind. */
   onCopy?: (target: CopyTarget) => Promise<string | undefined>
   clipboard?: OwnedClipboardService
@@ -184,6 +189,8 @@ export class Footer implements FooterApi {
   // The width the chat was printed at.
   private width: number
   private pending = false
+  // The chat that is in the terminal already is still loading.
+  private restoring = false
   // Fixed portion of footer height above the textarea.
   private base = Math.max(1, FOOTER_ROWS - TEXTAREA_MIN_ROWS)
   private footerRows: Accessor<number>
@@ -222,6 +229,8 @@ export class Footer implements FooterApi {
   private setOutputs: Setter<StreamCommit[]>
   private setLiveGap: Setter<number>
   private setHeld: Setter<StreamCommit | undefined>
+  private favorites: Accessor<PreferredModel[]>
+  private setFavorites: Setter<PreferredModel[]>
   private queuedPrompts: Accessor<QueuedPrompt[]>
   private setQueuedPrompts: Setter<QueuedPrompt[]>
   private setWaitingPrompts: Setter<QueuedPrompt[]>
@@ -324,6 +333,11 @@ export class Footer implements FooterApi {
     const [outputs, setOutputs] = createSignal<StreamCommit[]>([])
     this.outputs = outputs
     this.setOutputs = setOutputs
+    const [favorites, setFavorites] = createSignal<PreferredModel[]>([], { equals: Bun.deepEquals })
+    this.favorites = favorites
+    this.setFavorites = setFavorites
+    // Loaded ahead, so the model menu opens with them.
+    this.loadFavorites()
     const [held, setHeld] = createSignal<StreamCommit | undefined>()
     this.setHeld = setHeld
     const [footerRows, setFooterRows] = createSignal(FOOTER_ROWS)
@@ -345,6 +359,7 @@ export class Footer implements FooterApi {
       markdown: options.miniConfig.session?.markdown,
     })
     this.width = renderer.terminalWidth
+    this.restoring = options.restored !== undefined && !options.fullscreen
     if (!options.fullscreen)
       this.printer = new Printer(renderer, this.transcript, {
         theme: this.theme,
@@ -352,8 +367,10 @@ export class Footer implements FooterApi {
         agentColor: (agent) =>
           agentColor(this.theme().footer, this.agents(), agent ?? this.currentAgentID(), this.miniSettings().mono),
         imagePreview: options.miniConfig.session?.image_preview === true,
+        held: this.restoring,
         onPrint: this.handlePrint,
       })
+    if (options.restored?.notice) this.setNotice(options.restored.notice)
     if (options.splash) this.transcript.splash(options.splash)
 
     // Keep the terminal records alive across view changes and session switches.
@@ -437,6 +454,7 @@ export class Footer implements FooterApi {
               onCycle: footer.handleCycle,
               onInterrupt: footer.handleInterrupt,
               update: options.update,
+              draft: options.restored?.draft,
               onCopy: footer.handleCopy,
               onQueuedPromptAction: options.onQueuedPromptAction,
               onEditorOpen: (input) => {
@@ -450,6 +468,9 @@ export class Footer implements FooterApi {
               onAgentSelect: footer.handleAgentSelect,
               onModelSelect: footer.handleModelSelect,
               onVariantSelect: footer.handleVariantSelect,
+              favorites: footer.favorites,
+              onModelMenu: footer.loadFavorites,
+              onFavorite: footer.handleFavorite,
               onRows: footer.syncRows,
               onLayout: footer.syncLayout,
               onStatus: footer.setStatus,
@@ -511,6 +532,14 @@ export class Footer implements FooterApi {
   }
 
   public event(next: FooterEvent): void {
+    if (next.type === "restored") {
+      if (!this.restoring) return
+      this.restoring = false
+      this.flush()
+      this.printer?.resume(true)
+      return
+    }
+
     if (next.type === "history") {
       this.setHistory(next.history)
       return
@@ -866,6 +895,10 @@ export class Footer implements FooterApi {
     this.flush()
     this.kept = this.tail
     this.printer.reset()
+    if (!this.restoring) return
+    // The terminal no longer has the chat, so it prints as it loads.
+    this.restoring = false
+    this.printer.resume(false)
   }
 
   private applyHeight(): void {
@@ -1055,6 +1088,17 @@ export class Footer implements FooterApi {
       .catch(() => {})
   }
 
+  // OpenCode may have changed them since.
+  private loadFavorites = (): void => {
+    void this.options.favorites?.favorites().then(this.setFavorites, () => {})
+  }
+
+  private handleFavorite = (model: PreferredModel): void => {
+    const enabled = !this.favorites().some((item) => preferenceKey(item) === preferenceKey(model))
+    this.setFavorites((list) => favoriteModels(model, list, enabled))
+    void this.options.favorites?.setFavorite(model, enabled)
+  }
+
   private handleAgentSelect = (agent: string): void => {
     if (this.isClosed || this.currentAgentID() === agent) return
     this.setCurrentAgentID(agent)
@@ -1100,22 +1144,7 @@ export class Footer implements FooterApi {
     try {
       const settings = await this.options.miniSettings.update(change)
       if (this.isClosed) return
-      if (settings.mono === this.miniSettings().mono) {
-        this.setMini(settings)
-        this.setNotice("settings updated")
-        return
-      }
-      const theme = await resolveTheme(this.renderer, this.options.miniConfig.theme, settings.mono)
-      this.flush()
-      if (this.isClosed) {
-        theme.block.syntax?.destroy()
-        return
-      }
-      batch(() => {
-        this.setMini(settings)
-        this.applyTheme(theme)
-        this.options.onMonoChange?.(settings.mono)
-      })
+      this.setMini(settings)
       this.setNotice("settings updated")
     } catch (error) {
       this.setNotice("failed to save settings")

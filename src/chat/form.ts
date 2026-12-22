@@ -54,11 +54,11 @@ export function formUnsupported(form: FormInfo): string | undefined {
     if (!field || typeof field !== "object" || typeof field.type !== "string") return "This form uses an unknown field."
     if (!("key" in field) || typeof field.key !== "string") return "This form uses an invalid field."
     if ("when" in field && Array.isArray(field.when) && field.when.length > 0)
-      return "Conditional forms are not supported in Pair yet."
+      return "Conditional forms are not supported in Mini yet."
     if (field.type === "string" && "pattern" in field && field.pattern !== undefined)
-      return "Pattern-constrained forms are not supported in Pair yet."
+      return "Pattern-constrained forms are not supported in Mini yet."
     if (!["string", "number", "integer", "boolean", "multiselect", "external"].includes(field.type))
-      return `Field type ${field.type} is not supported in Pair yet.`
+      return `Field type ${field.type} is not supported in Mini yet.`
   }
 }
 

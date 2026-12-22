@@ -61,6 +61,7 @@ export class Printer {
   // Goes up on reset and destroy, so work that was waiting stops.
   private epoch = 0
   private stop: () => void
+  private held: boolean
 
   constructor(
     private renderer: CliRenderer,
@@ -70,10 +71,13 @@ export class Printer {
       mono: () => boolean
       agentColor: (agent: string | undefined) => ColorInput
       imagePreview: boolean
+      /** The terminal has the chat already, so nothing prints until `resume()`. */
+      held?: boolean
       /** Rows are about to go into the terminal, so the footer can give up as many in the same frame. */
       onPrint?: (rows: number) => void
     },
   ) {
+    this.held = options.held === true
     const [live, setLive] = createSignal<Live | undefined>()
     this.live = live
     this.setLive = setLive
@@ -114,6 +118,19 @@ export class Printer {
     this.pump()
   }
 
+  /** Ends `held`. With `printed`, what the chat has so far counts as printed, up to a reply still being written. */
+  public resume(printed: boolean): void {
+    this.held = false
+    if (printed) {
+      const items = untrack(this.transcript.items)
+      const open = items.findIndex((item) => untrack(item.streaming))
+      const count = open === -1 ? items.length : open
+      this.setSent(count)
+      this.setPrinted(count)
+    }
+    this.pump()
+  }
+
   public destroy(): void {
     this.epoch++
     this.stop()
@@ -147,6 +164,7 @@ export class Printer {
   }
 
   private pump(): void {
+    if (this.held) return
     if (this.busy) {
       this.again = true
       return
@@ -215,8 +233,9 @@ export class Printer {
     if (drawn) open.show(drawn)
     this.setLive(done ? undefined : { item: open.shown, rows: height - target - (target > 0 ? 1 : 0) })
     if (target > from) {
+      // The banner leaves no empty row below it: it was in the footer, right above the prompt, and nothing may move.
       open.surface.commitRows(from, target, {
-        trailingNewline: done ? entryFlags(untrack(item.commit)).trailingNewline : true,
+        trailingNewline: done ? !item.splash && entryFlags(untrack(item.commit)).trailingNewline : true,
       })
       this.waiting = true
     }

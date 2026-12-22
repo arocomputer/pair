@@ -104,7 +104,7 @@ export function RejectField(props: {
       minHeight={1}
       maxHeight={3}
       wrapMode="word"
-      placeholder="Tell Pair what to do differently"
+      placeholder="Tell OpenCode what to do differently"
       placeholderColor={props.theme.muted}
       textColor={props.theme.formfieldText}
       focusedTextColor={props.theme.formfieldFocusedText}
@@ -317,7 +317,7 @@ export function PermissionBody(props: {
           {title()}
         </text>
         <Show when={!compact() && stage() === "reject"}>
-          <text fg={props.theme.muted}>Tell Pair what to do differently</text>
+          <text fg={props.theme.muted}>Tell OpenCode what to do differently</text>
         </Show>
       </box>
 

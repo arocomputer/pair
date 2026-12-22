@@ -94,10 +94,31 @@ type Auto = MenuItem & {
   directory?: boolean
 }
 
+/** The slash commands the footer runs itself. They stay out of the chat. */
+const COMMANDS = {
+  agents: "switch agent",
+  copy: "copy the last reply",
+  models: "switch model",
+  settings: "configure Mini transcript output",
+  status: "show agent, model and context usage",
+  thinking: "switch model variant",
+  update: "update Pair and OpenCode",
+}
+
+export type PromptCommand = keyof typeof COMMANDS
+
+const isPromptCommand = (name: string): name is PromptCommand => Object.hasOwn(COMMANDS, name)
+
+/** The command a prompt is, when it is nothing else. */
+function promptCommand(text: string): PromptCommand | undefined {
+  const name = text.trim().toLowerCase().replace(/^\//, "")
+  return text.trim().startsWith("/") && isPromptCommand(name) ? name : undefined
+}
+
 type SlashOption = MenuItem & {
   kind: "slash"
   name: string
-  action?: "editor" | "settings" | "update" | "copy"
+  action?: "editor" | PromptCommand
 }
 
 type PromptOption = Auto | SlashOption
@@ -131,9 +152,7 @@ type PromptInput = {
   onInputClear: () => void
   onExitRequest?: () => boolean
   onExit: () => void
-  onSettings: () => void
-  onUpdate: () => void
-  onCopy: () => void
+  onCommand: (name: PromptCommand) => void
   onRows: (rows: number) => void
   onStatus: (text: string) => void
 }
@@ -511,27 +530,16 @@ export function createPromptState(input: PromptInput): PromptState {
         display: "/editor",
         description: "compose in your external editor",
       } satisfies SlashOption,
-      {
-        kind: "slash",
-        action: "settings" as const,
-        name: "settings",
-        display: "/settings",
-        description: "configure Pair transcript output",
-      } satisfies SlashOption,
-      {
-        kind: "slash",
-        action: "update" as const,
-        name: "update",
-        display: "/update",
-        description: "check for OpenCode updates",
-      } satisfies SlashOption,
-      {
-        kind: "slash",
-        action: "copy" as const,
-        name: "copy",
-        display: "/copy",
-        description: "copy the last reply",
-      } satisfies SlashOption,
+      ...Object.entries(COMMANDS).map(
+        ([name, description]) =>
+          ({
+            kind: "slash",
+            action: name as PromptCommand,
+            name,
+            display: `/${name}`,
+            description,
+          }) satisfies SlashOption,
+      ),
       { kind: "slash", name: "new", display: "/new", description: "start a new session" } satisfies SlashOption,
       {
         kind: "slash",
@@ -539,11 +547,9 @@ export function createPromptState(input: PromptInput): PromptState {
         display: "/compact",
         description: "compact older session context to free space",
       } satisfies SlashOption,
-      ...EXIT_COMMANDS.map(
-        (name) => ({ kind: "slash", name, display: `/${name}`, description: "close Pair" }) satisfies SlashOption,
-      ),
+      { kind: "slash", name: "exit", display: "/exit", description: "close OpenCode" } satisfies SlashOption,
     ]
-    const hidden = new Set(builtins.map((item) => item.name))
+    const hidden = new Set([...builtins.map((item) => item.name), ...EXIT_COMMANDS])
     return [
       ...(input.commands() ?? [])
         .filter((item) => !hidden.has(item.name))
@@ -1052,23 +1058,11 @@ export function createPromptState(input: PromptInput): PromptState {
         return
       }
 
-      if (next.action === "settings" && !shell()) {
+      if (next.action && !shell()) {
         cancelAutocomplete()
-        input.onSettings()
-        return
-      }
-
-      if (next.action === "update" && !shell()) {
-        cancelAutocomplete()
-        resetDraft()
-        input.onUpdate()
-        return
-      }
-
-      if (next.action === "copy" && !shell()) {
-        cancelAutocomplete()
-        resetDraft()
-        input.onCopy()
+        // Settings leaves what was typed after the command. The others start over.
+        if (next.action !== "settings") resetDraft()
+        input.onCommand(next.action)
         return
       }
 
@@ -1167,6 +1161,7 @@ export function createPromptState(input: PromptInput): PromptState {
     if (current === "command") return false
     if (current === "skill") return false
     if (current === "model") return false
+    if (current === "agent") return false
     if (current === "variant") return false
     if (current === "settings") return false
     if (current === "update") return false
@@ -1404,7 +1399,7 @@ export function createPromptState(input: PromptInput): PromptState {
         isNewCommand(next.text) ||
         isCompactCommand(next.text) ||
         isExitCommand(next.text) ||
-        ["/settings", "/update", "/copy"].includes(next.text.trim().toLowerCase()))
+        promptCommand(next.text))
     ) {
       input.onStatus("this prompt cannot be queued")
       return
@@ -1414,21 +1409,10 @@ export function createPromptState(input: PromptInput): PromptState {
       return
     }
 
-    if (!command && next.mode !== "shell" && next.text.trim().toLowerCase() === "/settings") {
+    const own = command || next.mode === "shell" ? undefined : promptCommand(next.text)
+    if (own) {
       resetDraft()
-      input.onSettings()
-      return
-    }
-
-    if (!command && next.mode !== "shell" && next.text.trim().toLowerCase() === "/update") {
-      resetDraft()
-      input.onUpdate()
-      return
-    }
-
-    if (!command && next.mode !== "shell" && next.text.trim().toLowerCase() === "/copy") {
-      resetDraft()
-      input.onCopy()
+      input.onCommand(own)
       return
     }
 

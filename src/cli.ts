@@ -7,6 +7,7 @@ import { errorMessage } from "./base/error"
 import { openSession, requireTerminal } from "./cli/open"
 import { connect } from "./cli/server"
 import { createUpdater } from "./cli/update"
+import { restartPair, takeHandoff } from "./cli/restart"
 import { VERSION } from "./cli/version"
 import { resolve } from "./config/settings"
 
@@ -50,6 +51,7 @@ async function main() {
   })
   if (values.help) return void process.stdout.write(HELP)
   if (values.version) return void process.stdout.write(`${VERSION}\n`)
+  const handoff = takeHandoff()
   requireTerminal()
   const limit = values["replay-limit"]
   if (limit !== undefined && !/^[1-9]\d*$/.test(limit)) throw new Error("--replay-limit must be a whole number above 0")
@@ -60,11 +62,15 @@ async function main() {
   // Loads the interface while the server answers. `openSession` waits for it, and reports it if it fails.
   void import("./runtime/runtime").catch(() => {})
   const server = await connect({ url: values.server, standalone: values.standalone })
+  let restart: Awaited<ReturnType<typeof openSession>>
   try {
-    await openSession({
+    restart = await openSession({
       server,
-      // A server someone else runs is theirs to update.
-      updater: values.server ? undefined : createUpdater({ ...paths, restart: !values.standalone }),
+      updater: createUpdater({ ...paths, server: values.server ? "remote" : values.standalone ? "private" : "shared" }),
+      restored: handoff && {
+        draft: handoff.draft,
+        notice: handoff.from === VERSION ? undefined : `updated to Pair ${VERSION}`,
+      },
       continue: values.continue,
       session: values.session,
       fork: values.fork,
@@ -84,6 +90,16 @@ async function main() {
   } finally {
     server.close()
   }
+  if (!restart) return
+  // What asked for a chat, such as `--continue` and `--prompt`, is done. What is about this run stays.
+  const flags = [
+    ...(values.server ? ["--server", values.server] : []),
+    ...(values.standalone ? ["--standalone"] : []),
+    ...(values.fullscreen === undefined ? [] : [values.fullscreen ? "--fullscreen" : "--no-fullscreen"]),
+    ...(values.replay === undefined ? [] : [values.replay ? "--replay" : "--no-replay"]),
+    ...(limit === undefined ? [] : ["--replay-limit", limit]),
+  ]
+  restartPair(restart, flags, paths.state)
 }
 
 // The terminal closed. OpenTUI handles this signal by cleaning up without exiting, which left Pair running unseen.
