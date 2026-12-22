@@ -75,7 +75,7 @@ export function opens(activity: Activity) {
   return commands.length > 0 || looks.length > (thought ? 0 : 1) || !!thoughtText(thought?.text ?? "")
 }
 
-export function isRunning(activity: Activity) {
+function isRunning(activity: Activity) {
   return activity.commands.some((command) => command.status === "running")
 }
 

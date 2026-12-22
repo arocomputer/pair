@@ -645,12 +645,9 @@ export function FooterLayout(props: FooterLayoutProps) {
       return
     }
     const current = activity()
-    const last =
-      keyOpened && opened().has(keyOpened)
-        ? keyOpened
-        : current && opens(current)
-          ? current.id
-          : props.transcript.items().map(openKey).findLast(Boolean)
+    const keys = props.transcript.items().map(openKey)
+    if (current && opens(current)) keys.push(current.id)
+    const last = keyOpened && opened().has(keyOpened) && keys.includes(keyOpened) ? keyOpened : keys.findLast(Boolean)
     if (!last) return
     toggle(last)
     keyOpened = last

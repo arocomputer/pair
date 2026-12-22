@@ -42,8 +42,6 @@ type Shell = Process & {
   reading?: Promise<void>
 }
 
-export type Held = ReturnType<typeof createHeld>
-
 export function createHeld(input: {
   sessionID: string
   directory?: string

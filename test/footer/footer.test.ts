@@ -657,3 +657,29 @@ test("full screen: a new session starts at the top, also when the last one was s
     app.renderer.destroy()
   }
 })
+
+test("full screen: ctrl+o opens the last entry of a new session, also after one was left open", async () => {
+  const app = await setup({ mono: false })
+  const ran = (id: string) =>
+    app.footer.append({
+      kind: "tool",
+      source: "tool",
+      text: "",
+      phase: "final",
+      messageID: id,
+      partID: `activity:${id}`,
+      activity: { id, looks: [], commands: [{ id, command: `make ${id}`, status: "done", output: `built ${id}` }] },
+    })
+  try {
+    for (const id of ["old", "new"]) {
+      app.footer.clear()
+      ran(id)
+      await screen(app)
+      app.mockInput.pressKey("o", { ctrl: true })
+      expect(await screen(app)).toContain(`built ${id}`)
+    }
+  } finally {
+    app.footer.destroy()
+    app.renderer.destroy()
+  }
+})

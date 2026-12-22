@@ -184,6 +184,7 @@ function joined(name: string, files: Changed[]): Changed {
     patch === "" ? { additions: 0, deletions: 0 } : { additions: sum("additions"), deletions: sum("deletions") }
   return { ...last, ...counts, file: name, patch, changes: files.length }
 }
+
 /** What a script changed in all, once it changed more than one file. Counts are left out unless every file has them. */
 export function editedTotal(calls: SessionMessageAssistantTool[]): StreamCommit["edited"] {
   const items = calls

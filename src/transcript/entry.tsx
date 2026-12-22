@@ -97,7 +97,7 @@ export function separatorRows(
 }
 
 /** The line beside a sent message: the prompt's own, in the colour of the agent the message went to. */
-export function userLine(commit: StreamCommit, theme: MiniTheme, opts?: ScrollbackOptions) {
+function userLine(commit: StreamCommit, theme: MiniTheme, opts?: ScrollbackOptions) {
   return {
     border: ["left" as const],
     borderColor: opts?.agentColor?.(commit.agent) ?? theme.footer.categorical[0]!,
