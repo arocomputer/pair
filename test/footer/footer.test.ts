@@ -80,6 +80,15 @@ test.each(["show", "hide"] as const)("tools setting %s controls tool and skill t
       messageID: "msg_2",
       partID: "prt_text",
     })
+    app.footer.append({
+      kind: "tool",
+      text: "shot.png",
+      image: "data:image/png;base64,",
+      phase: "final",
+      source: "tool",
+      messageID: "msg_1",
+      partID: "prt_1:image:0",
+    })
     const text = await screen(app)
     expect(text).toContain("do the thing")
     expect(text).toContain("all done")
@@ -88,6 +97,7 @@ test.each(["show", "hide"] as const)("tools setting %s controls tool and skill t
     if (tools === "hide") {
       expect(text).not.toContain("a.ts")
       expect(text).not.toContain("Skill")
+      expect(text).not.toContain("shot.png")
       return
     }
     expect(text).toContain("  Read a.ts")

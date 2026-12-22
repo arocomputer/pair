@@ -66,6 +66,7 @@ export type LifecycleInput = {
   onModelSelect?: (model: NonNullable<Launch["model"]>) => CycleResult | void | Promise<CycleResult | void>
   onVariantSelect?: (variant: string | undefined) => CycleResult | void | Promise<CycleResult | void>
   onInterrupt?: () => void
+  onHurry?: () => void
   update?: Update
   /** This Mini took over from one that restarted. */
   restored?: { draft?: Prompt; notice?: string }
@@ -197,6 +198,7 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
     onModelSelect: input.onModelSelect,
     onVariantSelect: input.onVariantSelect,
     onInterrupt: input.onInterrupt,
+    onHurry: input.onHurry,
     update: input.update,
     favorites: input.host.preferences,
     onCopy: input.onCopy,

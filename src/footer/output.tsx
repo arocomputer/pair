@@ -1,9 +1,9 @@
 /** @jsxImportSource @opentui/solid */
-// What the model ran or looked at, opened in full in place of the prompt: a command's output, a change's whole diff, or
-// each call of a shared line on its own row. One at a time, newest first.
+// What the model thought, ran or changed, opened in full in place of the prompt: every command of a group with all it
+// printed, or the whole diffs of a script. One at a time, newest first.
 import type { ScrollBoxRenderable } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
-import { Show, createMemo, createSignal } from "solid-js"
+import { Index, Show, createMemo, createSignal } from "solid-js"
 import { useTerminalDimensions } from "../base/dimensions"
 import { EntryContent } from "../transcript/entry"
 import type { StreamCommit } from "../chat/types"
@@ -12,7 +12,8 @@ import type { MiniTheme } from "../chat/theme"
 export function OutputView(props: {
   active: () => boolean
   theme: () => MiniTheme
-  commit: () => StreamCommit | undefined
+  // The entries it shows, one below the other.
+  commits: () => StreamCommit[]
   // 1 is the newest.
   index: () => number
   total: () => number
@@ -68,15 +69,17 @@ export function OutputView(props: {
           scroll = item
         }}
       >
-        <Show when={props.commit()}>
-          {(commit) => (
-            <EntryContent
-              commit={commit()}
-              theme={props.theme()}
-              opts={{ shellOutput: true, width: size().width - (compact() ? 3 : 8), mono: props.mono }}
-            />
+        <Index each={props.commits()}>
+          {(commit, index) => (
+            <box width="100%" flexShrink={0} paddingTop={index > 0 ? 1 : 0}>
+              <EntryContent
+                commit={commit()}
+                theme={props.theme()}
+                opts={{ shellOutput: true, width: size().width - (compact() ? 3 : 8), mono: props.mono }}
+              />
+            </box>
           )}
-        </Show>
+        </Index>
       </scrollbox>
       <box width="100%" flexDirection="row" columnGap={1} flexShrink={0} paddingTop={compact() ? 0 : 1}>
         <text height={1} fg={footer().actionSecondaryText} wrapMode="none" flexShrink={0} onMouseUp={props.onClose}>

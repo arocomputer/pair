@@ -174,7 +174,7 @@ export function entryBody(commit: StreamCommit, options?: ScrollbackOptions): En
   }
 
   if (commit.kind === "tool") {
-    return toolEntryBody(commit, options?.shellOutput === true)
+    return toolEntryBody(commit, options?.shellOutput === true, options?.quiet === true)
   }
 
   if (commit.kind === "assistant") {

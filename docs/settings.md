@@ -14,7 +14,12 @@ and keeps your comments.
 | Default    | shown    | shown      | hidden         | shown        | shown       |
 | Everything | shown    | shown      | shown          | shown        | shown       |
 
-Quiet still shows changed files and failures.
+Quiet still shows the names of changed files, and failures.
+
+Default keeps things short: a long diff is cut, commands share a line, and a thought is one line once it is over. ctrl+o
+opens the last of them in full. Everything cuts nothing.
+
+A reply that arrives all at once is written out at reading speed. `"animations": false` in `cli.json` turns that off.
 
 ## Where the chat goes
 

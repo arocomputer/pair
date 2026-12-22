@@ -2,8 +2,8 @@
 // The chat Mini holds and draws: how commits become entries, and how the view follows, scrolls and resizes.
 import { expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
-import type { Renderable } from "@opentui/core"
-import { createRoot } from "solid-js"
+import { TextAttributes, type Renderable } from "@opentui/core"
+import { createRoot, createSignal } from "solid-js"
 import { Keymap } from "../../src/context/keymap"
 import { THEME_DARK, THEME_MONO } from "../../src/chat/theme"
 import { Transcript, TranscriptView, transcriptText } from "../../src/transcript/transcript"
@@ -23,7 +23,12 @@ function transcript() {
   return createRoot(() => new Transcript({ shellOutput: () => false, mono: () => false }))
 }
 
-async function view(chat: Transcript, size: { width: number; height: number }, imagePreview = false) {
+async function view(
+  chat: Transcript,
+  size: { width: number; height: number },
+  imagePreview = false,
+  props: Partial<Parameters<typeof TranscriptView>[0]> = {},
+) {
   const app = await testRender(
     () => (
       <Keymap.Provider config={testConfig()}>
@@ -36,6 +41,10 @@ async function view(chat: Transcript, size: { width: number; height: number }, i
           tail={() => null}
           keys={() => true}
           onSelect={() => {}}
+          opened={() => new Set()}
+          onOpen={() => {}}
+          mouse={false}
+          {...props}
         />
       </Keymap.Provider>
     ),
@@ -199,4 +208,66 @@ test("the chat prints as plain text with the blank rows the screen shows", () =>
   chat.finish()
   expect(transcriptText(chat.items(), THEME_MONO, true)).toBe("| why is it slow\n\nIt reads **twice**.\n")
   expect(transcriptText([], THEME_MONO, true)).toBe("")
+})
+
+test("only the words of a group take the mouse, and once open only its first row", async () => {
+  const chat = transcript()
+  chat.append(user("go"))
+  chat.append({
+    kind: "tool",
+    source: "tool",
+    text: "",
+    phase: "final",
+    partID: "activity:a",
+    activity: { id: "a", looks: [], commands: [{ id: "one", command: "bun test", status: "done", output: "42 pass" }] },
+  })
+  const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set())
+  const app = await view(chat, { width: 50, height: 12 }, false, {
+    mouse: true,
+    opened,
+    onOpen: (key) => setOpened((keys) => new Set(keys.has(key) ? [] : [key])),
+  })
+  try {
+    const at = app.rows(await app.frame()).findIndex((row) => row.includes("Ran bun test"))
+    await app.mockMouse.click(40, at)
+    expect(await app.frame()).not.toContain("42 pass")
+    // Selecting text is not a click.
+    await app.mockMouse.drag(4, at, 9, at)
+    expect(await app.frame()).not.toContain("42 pass")
+    await app.mockMouse.click(8, at)
+    const rows = app.rows(await app.frame())
+    // The row that was clicked stays where it is.
+    expect(rows[at]).toContain("Ran bun test")
+    await app.mockMouse.click(
+      6,
+      rows.findIndex((row) => row.includes("42 pass")),
+    )
+    expect(await app.frame()).toContain("42 pass")
+    await app.mockMouse.click(8, at)
+    expect(await app.frame()).not.toContain("42 pass")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("the count of hidden rows is bold on screen", async () => {
+  const chat = transcript()
+  const output = Array.from({ length: 9 }, (_, index) => `row ${index}`).join("\n")
+  chat.append({
+    kind: "tool",
+    source: "tool",
+    text: "",
+    phase: "final",
+    partID: "activity:a",
+    activity: { id: "a", looks: [], commands: [{ id: "one", command: "bun test", status: "failed", output }] },
+  })
+  const app = await view(chat, { width: 50, height: 12 })
+  try {
+    await app.frame()
+    const spans = app.captureSpans().lines.flatMap((line) => line.spans)
+    const bold = spans.filter((span) => (span.attributes & TextAttributes.BOLD) !== 0)
+    expect(bold.map((span) => span.text.trim())).toEqual(["5"])
+  } finally {
+    app.renderer.destroy()
+  }
 })

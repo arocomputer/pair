@@ -353,6 +353,7 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<Restart
         variants: state.variants,
       }
     },
+    onHurry: () => void state.stream?.then((item) => item.handle.hurry()).catch(() => {}),
     onInterrupt: () => {
       if (!state.sessionID) {
         return false
@@ -398,7 +399,7 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<Restart
       })
     },
   })
-  await miniConfigTask
+  const { animations } = await miniConfigTask
   const footer = shell.footer
   const firstPaint = footer.idle().catch(() => {})
   const offRuntimeClose = footer.onClose(() => {
@@ -760,7 +761,8 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<Restart
           sessionID: state.sessionID,
           thinking: () => configState.current.thinking === "show",
           tools: () => configState.current.tools === "show",
-          fullTools: () => configState.current.shell_output === "show",
+          full: () => configState.current.shell_output === "show",
+          smooth: () => animations !== false,
           replay: input.replay,
           replayLimit: input.replayLimit,
           footer,

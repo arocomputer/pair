@@ -106,3 +106,31 @@ export function clipPatch(patch: string, limit: number) {
   })
   return { patch: patch.slice(0, starts[0]!.index) + kept.join(""), hidden: total - limit }
 }
+
+/** The patch with at most `keep` unchanged rows around each change. A hunk whose changes are then far apart is split. */
+export function trimContext(patch: string, keep: number) {
+  const starts = [...patch.matchAll(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/gm)]
+  if (starts.length === 0) return patch
+  const hunks = starts.flatMap((match, index) => {
+    const rows = patch
+      .slice(match.index + match[0].length + 1, starts[index + 1]?.index)
+      .replace(/\n$/, "")
+      .split("\n")
+    const changed = rows.map((row) => /^[+\-\\]/.test(row))
+    const kept = rows.map((_, at) => changed.slice(Math.max(0, at - keep), at + keep + 1).some(Boolean))
+    let [before, after] = [Number(match[1]), Number(match[2])]
+    const out: string[] = []
+    for (let at = 0; at < rows.length;) {
+      const end = kept.indexOf(!kept[at], at)
+      const slice = rows.slice(at, end === -1 ? undefined : end)
+      const size = (other: string) => slice.filter((row) => !row.startsWith(other) && !row.startsWith("\\")).length
+      const [old, now] = [size("+"), size("-")]
+      if (kept[at]) out.push(`@@ -${before},${old} +${after},${now} @@${match[3]}\n${slice.join("\n")}\n`)
+      before += old
+      after += now
+      at += slice.length
+    }
+    return out
+  })
+  return patch.slice(0, starts[0]!.index) + hunks.join("")
+}

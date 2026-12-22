@@ -71,6 +71,8 @@ export class Printer {
       mono: () => boolean
       agentColor: (agent: string | undefined) => ColorInput
       imagePreview: boolean
+      // The key that opens an entry in full.
+      expand?: () => string | undefined
       /** The terminal has the chat already, so nothing prints until `resume()`. */
       held?: boolean
       /** Rows are about to go into the terminal, so the footer can give up as many in the same frame. */
@@ -265,6 +267,7 @@ export class Printer {
               agentColor={this.options.agentColor}
               imagePreview={this.options.imagePreview}
               rows={() => Math.max(1, Math.floor(this.renderer.terminalHeight / 2))}
+              expand={this.options.expand?.()}
             />
           </box>
         </RendererContext.Provider>

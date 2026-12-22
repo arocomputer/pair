@@ -19,6 +19,7 @@ type PatchFile = {
   file?: string
   from?: string
   patch?: string
+  additions?: number
   deletions?: number
 }
 
@@ -90,6 +91,7 @@ function normalizeFile(value: unknown): PatchFile | undefined {
             ? "moved"
             : legacy)
   const patch = typeof file.patch === "string" ? file.patch : undefined
+  const additions = finiteNumber(file.additions)
   const deletions = finiteNumber(file.deletions)
   return {
     ...file,
@@ -97,6 +99,7 @@ function normalizeFile(value: unknown): PatchFile | undefined {
     ...(status === "moved" && text(file.filePath) ? { from: text(file.filePath) } : {}),
     ...(status ? { status } : {}),
     ...(patch === undefined ? {} : { patch }),
+    ...(additions === undefined ? {} : { additions }),
     ...(deletions === undefined ? {} : { deletions }),
   }
 }

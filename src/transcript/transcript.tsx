@@ -24,6 +24,8 @@ import {
 import { Keymap } from "../context/keymap"
 import { entryBody, entryCanStream, entryDone } from "./body"
 import { entryLook } from "./style"
+import { activityRows, opens } from "../chat/activity"
+import { ARMS, MONO_ARMS } from "./activity"
 import { EntryContent, MARKS, MONO_MARKS, sameEntryGroup, separatorRows, userLine } from "./entry"
 import { entrySplashLayout, paint } from "./splash"
 import { monoText } from "../chat/mono"
@@ -58,12 +60,13 @@ export class Transcript {
   private setItems: (fn: (items: Item[]) => Item[]) => void
   private next = 0
   private tail: StreamCommit | undefined
-  private rendered: StreamCommit | undefined
+  private rendered: { commit: StreamCommit; body?: EntryBody } | undefined
   private active: Active | undefined
 
   constructor(
     private options: {
       shellOutput: () => boolean
+      quiet?: () => boolean
       mono: () => boolean
       markdown?: ScrollbackOptions["markdown"]
     },
@@ -85,12 +88,13 @@ export class Transcript {
 
     if (commit.summary) {
       this.push({ gap: 1, summary: commit.summary, ...fixed(commit) })
-      this.rendered = commit
+      this.rendered = { commit }
       return
     }
 
     const body = entryBody(commit, {
       shellOutput: this.options.shellOutput(),
+      quiet: this.options.quiet?.(),
       mono: this.options.mono(),
       markdown: this.options.markdown,
     })
@@ -99,7 +103,7 @@ export class Transcript {
       return
     }
 
-    if (body.type !== "structured" && entryCanStream(commit, body)) {
+    if (body.type !== "structured" && body.type !== "activity" && entryCanStream(commit, body)) {
       const active = this.active
       if (!active || !sameEntryGroup(active.item.commit(), commit) || active.item.body().type !== body.type) {
         this.finish()
@@ -108,7 +112,7 @@ export class Transcript {
       const current = this.active!
       current.content += body.content
       current.set(commit, { ...body, content: current.content } as EntryBody)
-      if (current.content.trim()) this.rendered = commit
+      if (current.content.trim()) this.rendered = { commit, body }
       if (entryDone(commit)) this.finish()
       return
     }
@@ -116,7 +120,7 @@ export class Transcript {
     if (same) this.finish()
     const gap = this.gap(commit, body)
     this.push({ gap, ...fixed(commit, staticBody(commit, body, gap)) })
-    this.rendered = commit
+    this.rendered = { commit, body }
   }
 
   /** Ends the reply that is streaming, so its last block is drawn as final. */
@@ -133,16 +137,20 @@ export class Transcript {
     this.setItems(() => [])
   }
 
-  /** The blank rows a one-row tool result would get now, so a running call is drawn where its result will be. */
-  public toolGap(): number {
+  /**
+   * The blank rows a one-row tool result would get now, so a running call is drawn where its result will be. An
+   * activity stands apart from whatever is above it.
+   */
+  public toolGap(activity = false): number {
     if (this.active?.content.trim()) return 1
+    if (activity) return this.items().length > 0 ? 1 : 0
     const row: StreamCommit = { kind: "tool", source: "tool", text: "", phase: "final", partID: "live" }
     const body: EntryBody = { type: "structured", snapshot: { kind: "steps", items: [{ mark: "done", title: "" }] } }
     return this.gap(row, body)
   }
 
   private gap(commit: StreamCommit, body: EntryBody): number {
-    if (this.rendered) return separatorRows(this.rendered, commit, body)
+    if (this.rendered) return separatorRows(this.rendered.commit, commit, body, this.rendered.body)
     return this.items().length > 0 ? 1 : 0
   }
 
@@ -184,10 +192,28 @@ function staticBody(commit: StreamCommit, body: EntryBody, gap: number): EntryBo
   return { ...body, content: body.content.replace(/^\n/, "") }
 }
 
+/** The name an entry opens and closes by, or nothing when all of it shows. A running activity has the same one. */
+export function openKey(item: Item): string | undefined {
+  const body = item.body()
+  if (body.type === "activity") return body.open || !opens(body.activity) ? undefined : body.activity.id
+  if (body.type !== "structured" || body.snapshot.kind !== "steps") return
+  return body.snapshot.items.some((step) => step.hidden) ? item.commit().partID : undefined
+}
+
 /** The words an entry shows, to find it by. */
 export function itemText(item: Item): string {
   const body = item.body()
   if (body.type === "none") return ""
+  if (body.type === "activity") {
+    const { commands, looks, thought } = body.activity
+    return [
+      thought?.text,
+      ...looks.flatMap((look) => ("input" in look.state ? Object.values(look.state.input).map(String) : [])),
+      ...commands.flatMap((command) => [command.command, command.output]),
+    ]
+      .filter(Boolean)
+      .join("\n")
+  }
   if (body.type !== "structured") return body.content
   const snapshot = body.snapshot
   if (snapshot.kind === "steps")
@@ -202,7 +228,7 @@ export function itemText(item: Item): string {
  * The chat as plain text in its colours, for the terminal's own screen when Mini closes: there the terminal wraps and
  * keeps it like any other output. Replies print as the Markdown they were written in, tool calls as their rows.
  */
-export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean): string {
+export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean, width = 80): string {
   const plain = (text: string) => (mono ? monoText(text) : text)
   const muted = (text: string) => paint(plain(text), theme.block.muted, { mono })
   const step = (item: Step) => [
@@ -231,6 +257,19 @@ export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean): 
     const body = item.body()
     if (commit.compaction) return [muted(`-- ${commit.text} --`)]
     if (body.type === "none") return []
+    if (body.type === "activity")
+      return activityRows(body.activity, { width: width - (mono ? 4 : 0), now: Date.now() }).map((row) => {
+        const failed = row.mark === "failed"
+        const mark = !row.mark ? "" : mono ? (failed ? "! " : "* ") : "● "
+        const arm = row.arm ? (mono ? MONO_ARMS : ARMS)[row.arm] : ""
+        const tones = { text: theme.block.text, muted: theme.block.muted, error: theme.entry.error.body }
+        return (
+          " ".repeat(row.indent) +
+          (mark ? paint(mark, failed ? tones.error : tones.muted, { mono }) : "") +
+          (arm ? paint(arm, tones.muted, { mono }) : "") +
+          row.spans.map((span) => paint(plain(span.text), tones[span.tone], { mono })).join("")
+        )
+      })
     const color = entryLook(commit, theme.entry).fg
     if (body.type === "structured") {
       const snapshot = body.snapshot
@@ -276,12 +315,23 @@ export function TranscriptView(props: {
   onSelect: () => void
   // An entry to bring to the top of the screen, each time it is set.
   reveal?: Accessor<number | undefined>
+  /** The entries that are open, by `openKey`. */
+  opened: Accessor<ReadonlySet<string>>
+  onOpen: (key: string) => void
+  // Gives the function that opens or closes an entry, or what `tail` draws, and keeps its first row where it is.
+  bindToggle?: (toggle: (key: string) => void) => void
+  /** The mouse is Mini's, so a click opens what holds more. */
+  mouse: boolean
+  // The key that opens the last entry that holds more.
+  expand?: string
 }) {
   const [size, setSize] = createSignal({ width: 0, height: 0 })
   const [mode, setMode] = createSignal<Mode>({ follow: true })
   const [measured, setMeasured] = createSignal(0)
   // Heights at the current width, from the last layout. Entries off screen keep theirs until the width changes.
   const heights = new Map<number, number>()
+  const nodes = new Map<number, Renderable>()
+  let root: Renderable | undefined
   let tailNode: Renderable | undefined
   let tailHeight = 0
   let measuring = false
@@ -355,6 +405,17 @@ export function TranscriptView(props: {
     setMode({ follow: false, anchor: (items[0]?.id ?? 0) + at, y })
   }
 
+  const toggle = (key: string) => {
+    const items = props.transcript.items()
+    const item = items.find((item) => openKey(item) === key)
+    const node = item ? nodes.get(item.id) : tailNode
+    const y = node && root ? node.y - root.y : 0
+    const last = items.at(-1)
+    setMode({ follow: false, anchor: item?.id ?? (last ? last.id + 1 : 0), y: y >= 0 && y < size().height ? y : 0 })
+    props.onOpen(key)
+  }
+  props.bindToggle?.(toggle)
+
   const top = () => {
     const first = props.transcript.items()[0]
     if (!first) return
@@ -404,6 +465,10 @@ export function TranscriptView(props: {
       flexShrink={0}
       flexDirection="column"
       paddingTop={item.gap}
+      ref={(node: Renderable) => {
+        nodes.set(item.id, node)
+        onCleanup(() => nodes.get(item.id) === node && nodes.delete(item.id))
+      }}
       onSizeChange={function () {
         if (heights.get(item.id) === this.height) return
         heights.set(item.id, this.height)
@@ -417,6 +482,12 @@ export function TranscriptView(props: {
         agentColor={props.agentColor}
         imagePreview={props.imagePreview}
         rows={() => Math.max(1, Math.floor(size().height / 2))}
+        width={size().width || undefined}
+        expand={props.expand}
+        open={props.opened().has(openKey(item) ?? "")}
+        onToggle={
+          props.mouse && item.body().type === "activity" && openKey(item) ? () => toggle(openKey(item)!) : undefined
+        }
       />
     </box>
   )
@@ -429,6 +500,8 @@ export function TranscriptView(props: {
       ref={(node: Renderable) => (tailNode = node)}
       onSizeChange={function () {
         tailHeight = this.height
+        // What opened or closed in it may put the end back on screen.
+        if (!mode().follow) remeasure()
       }}
     >
       {(() => {
@@ -449,6 +522,7 @@ export function TranscriptView(props: {
       minHeight={0}
       overflow="hidden"
       position="relative"
+      ref={(node: Renderable) => (root = node)}
       onSizeChange={function () {
         const previous = size()
         if (previous.width !== this.width) heights.clear()
@@ -500,17 +574,28 @@ export function Entry(props: {
   imagePreview: boolean
   /** The most rows a picture takes. */
   rows: () => number
+  /** Columns to draw in, when they are not the terminal's. */
+  width?: number
+  // The key that opens an entry in full, named where rows were left out.
+  expand?: string
+  /** Nothing of it is left out. */
+  open?: boolean
+  onToggle?: () => void
 }) {
   const item = props.item
+  const body = createMemo(() =>
+    props.open ? entryBody(item.commit(), { shellOutput: true, mono: props.mono }) : item.body(),
+  )
   return (
     <Switch
       fallback={
         <EntryContent
           commit={item.commit()}
-          body={item.body()}
+          body={body()}
           streaming={item.streaming()}
           theme={props.theme()}
-          opts={{ mono: props.mono, agentColor: props.agentColor }}
+          opts={{ mono: props.mono, agentColor: props.agentColor, width: props.width, expand: props.expand }}
+          onToggle={props.onToggle}
         />
       }
     >

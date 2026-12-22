@@ -3,7 +3,8 @@
 // Everything on screen is Mini, OpenCode's server and OpenCode's own tools. Only the model is a stand-in: it sends the
 // steps below, with the pauses a model has. Its commands and edits run for real, on a copy of Mini in a temporary
 // folder with its own home, so nothing reaches your accounts, sessions or checkout. Each prompt you send plays the next
-// turn, whatever it says. Arguments go to Mini, and `-m demo/writer` edits with other tools; MINI_BIN runs a built one instead of this checkout.
+// turn, whatever it says. Arguments go to Mini. `-m demo/writer` edits with other tools, and `-m demo/coder` works through
+// scripts and sends each reply whole, as Claude does. MINI_BIN runs a built Mini instead of this checkout.
 import { $ } from "bun"
 import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
@@ -197,6 +198,51 @@ const WRITER: Step[][] = [
   ],
 ]
 
+const script = (code: string) => ({ name: "execute", args: { code } })
+
+// The same fix for `-m demo/coder`: scripts that read, change several files, run long and fail.
+const CODER: Step[][] = [
+  [
+    {
+      think:
+        "**Finding where titles are cut**\n\nThe exit banner shortens the title. If that counts characters instead of columns, an emoji could be split down the middle.",
+      say: "I'll look at how the banner shortens a title, and at everything else that does.",
+      calls: [
+        script(`const files = ["src/mini/splash.ts", "src/util/locale.ts", "src/util/width.ts"]
+await Promise.all(files.map((path) => tools.read({ path })))
+const found = await tools.shell({ command: 'grep -rn "Locale.truncate(" src; git log --oneline -5' })
+return found.output`),
+      ],
+    },
+    {
+      think:
+        "`truncate` slices by UTF-16 unit. An emoji is two of those, so a cut between them leaves half of one. `graphemes` is in the same file, so the fix is small. A test and a note go with it.",
+      say: "`Locale.truncate` can cut an emoji in half. I'll count whole characters instead, test it, and raise the banner's limit now that it is safe.",
+      calls: [
+        script(`await tools.read({ path: "README.md" })
+await tools.edit({ path: "src/util/locale.ts", oldString: '  if (str.length <= len) return str\\n  return str.slice(0, len - 1) + "…"', newString: '  const parts = graphemes(str)\\n  if (parts.length <= len) return str\\n  return parts.slice(0, len - 1).join("") + "…"' })
+await tools.edit({ path: "src/mini/splash.ts", oldString: "const SPLASH_TITLE_LIMIT = 50", newString: "const SPLASH_TITLE_LIMIT = 60" })
+await tools.write({ path: "test/util/locale.test.ts", content: ${JSON.stringify(`${TEST.join("\n")}\n`)} })
+await tools.edit({ path: "README.md", oldString: "./x setup\\n./x build\\n./dist/pair", newString: "./x setup\\n./x build\\n./x test\\n./dist/pair" })
+await tools.shell({ command: "git diff --stat" })
+await tools.shell({ command: "set -e; echo testing; bun test test/util 2>&1 | tail -20" })
+const all = await tools.shell({ command: 'for file in $(ls test/mini/*.test.ts | head -24); do echo "bun test $file"; sleep 0.35; done; echo; echo "24 files, all passed"' })
+return all.output`),
+      ],
+    },
+    {
+      calls: [
+        script(`const lint = await tools.shell({ command: "bun run lint --quiet" })
+await tools.shell({ command: "git add -A && git commit -q -m 'fix: keep emoji whole in cut titles'" })
+return lint.output`),
+      ],
+    },
+    {
+      say: "Fixed. Titles are now cut between whole characters, so an emoji is either shown or left out.\n\n- `src/util/locale.ts` counts what a reader sees as one character\n- `src/mini/splash.ts` lets a title run to 60 characters\n- `test/util/locale.test.ts` is new and covers the emoji case\n\nThe tests pass. `bun run lint` fails because this repository has no `lint` script, which was so before the change. You may want to add one, or drop it from your notes: the types and the tests already cover what it would check here.",
+    },
+  ],
+]
+
 /** The step a request is waiting for: the turn is the count of prompts so far, the step the replies since the last. */
 function next(model: string, messages: Array<{ role: string; content: unknown }>): Step {
   const text = (content: unknown): string =>
@@ -207,13 +253,13 @@ function next(model: string, messages: Array<{ role: string; content: unknown }>
   )
   const done = messages.slice(prompts.at(-1) ?? 0).filter((message) => message.role === "assistant").length
   const child = text(messages[prompts.at(-1) ?? 0]?.content).includes(EXPLORE)
-  const steps = child ? EXPLORER : (model === "writer" ? WRITER : TURNS)[prompts.length - 1]
+  const steps = child ? EXPLORER : (model === "writer" ? WRITER : model === "coder" ? CODER : TURNS)[prompts.length - 1]
   if (!steps) return { say: "That's the end of the demo. Run it again to start over." }
   return steps[done] ?? { say: "Done." }
 }
 
-/** Streams a step as a model would: a pause, then a few words at a time. */
-function reply(step: Step) {
+/** Streams a step as a model would: a pause, then a few words at a time, or `whole` a paragraph at a time. */
+function reply(step: Step, whole = false) {
   let stopped = false
   const encoder = new TextEncoder()
   return new Response(
@@ -226,6 +272,13 @@ function reply(step: Step) {
           stream.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`))
         }
         const words = async (field: string, text = "") => {
+          if (whole) {
+            for (const part of field === "content" ? [text] : text.split(/(?<=\. )/)) {
+              if (part) send({ [field]: part })
+              if (field !== "content") await Bun.sleep(700)
+            }
+            return
+          }
           for (const part of text.match(/(?:\S+\s*){1,3}/g) ?? []) {
             if (stopped) return
             send({ [field]: part })
@@ -268,7 +321,9 @@ const model = Bun.serve({
   async fetch(request) {
     const body = await request.json()
     // A request without tools asks for the session's title.
-    return reply(body.tools?.length ? next(body.model, body.messages) : { say: "Emoji in session titles" })
+    return body.tools?.length
+      ? reply(next(body.model, body.messages), body.model === "coder")
+      : reply({ say: "Emoji in session titles" })
   },
 })
 
@@ -284,6 +339,8 @@ try {
   await Bun.write(
     path.join(config, "opencode.json"),
     JSON.stringify({
+      // Scripts take the place of the other tools, so only the model that writes them has them.
+      experimental: { full_codemode: process.argv.includes("demo/coder") },
       permissions: [{ action: "shell", resource: "git commit *", effect: "ask" }],
       providers: {
         demo: {
@@ -291,7 +348,7 @@ try {
           package: "@opencode/ai/providers/openai-compatible",
           settings: { baseURL: `http://127.0.0.1:${model.port}/v1`, apiKey: "demo" },
           // OpenCode gives models named gpt- its patch tool, which is what most edits go through.
-          models: { "gpt-demo": { name: "GPT Demo" }, writer: { name: "Demo Writer" } },
+          models: { "gpt-demo": { name: "GPT Demo" }, writer: { name: "Demo Writer" }, coder: { name: "Demo Coder" } },
         },
       },
     }),

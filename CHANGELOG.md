@@ -25,7 +25,11 @@ Mini runs on its own
 - Your favorite models from OpenCode are at the top of the model menu. ctrl+f there adds or removes one.
 - `/copy` copies the last reply as it was written, without borders or broken lines. The ctrl+p menu also copies the last
   code block and your last message.
-- ctrl+o opens the last command's output or the last change in full, above the prompt. tab goes to older ones.
+- Commands in a row share one line that names what they run. One that takes longer than five seconds, or fails, gets a
+  line of its own with the end of its output, which follows along while it runs.
+- Every changed file shows its diff as soon as the edit lands, also when a script made it, and a total comes last.
+- ctrl+o opens the last commands, thought or cut diff in full. It opens above the prompt, where tab goes to older ones,
+  and in full screen right where it is. There, clicking a group of commands or a thought opens it too.
 - Choose where the chat goes. By default it prints into your terminal, which scrolls, selects and searches it as it
   does everything else. Turn on Full screen in `/settings`, or start with `--fullscreen`, and Mini draws the chat on a
   screen of its own.
@@ -36,6 +40,9 @@ Mini runs on its own
 
 ### Improved
 
+- A reply that arrives all at once is written out at reading speed. Esc shows the rest, and `"animations": false` in
+  `cli.json` turns it off.
+- While the model thinks, the last three lines show. After that one line says how long it took and what was read.
 - Shorter menus. `/quit` and `/q` still work, but only `/exit` is listed. Splash, Work spinner and Monochrome UI moved out
   of `/settings` and are set in `cli.json`.
 - The name, mark and terminal title are the ones OpenCode's own Mini has.
@@ -61,6 +68,7 @@ Mini runs on its own
 
 ### Fixed
 
+- A command that fails inside a script says so. OpenCode reports those as completed.
 - The prompt no longer drops a row just after Mini starts.
 - ctrl+c closes the agent menu, as it does the others.
 - A `!` command that fails prints its output in full rows. They could run together.

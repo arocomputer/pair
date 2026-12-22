@@ -38,6 +38,10 @@ export function createFragments() {
       fragments.clear()
     },
     key,
+    /** Whether a stored message had text that the stream may still repeat, in the pieces it was first sent in. */
+    repeats(fragment: FragmentRef) {
+      return !!fragments.get(key(fragment))?.projected
+    },
     value(fragment: FragmentRef) {
       return fragments.get(key(fragment))?.text
     },

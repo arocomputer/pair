@@ -55,7 +55,6 @@ import { selectedCommand } from "../../src/footer/prompt"
 import { RejectField } from "../../src/footer/permission"
 import { testConfig } from "../fixture/config"
 import { tmpdir } from "../fixture/folder"
-import { toolPart } from "../fixture/tool"
 import { diffImage } from "../fixture/image"
 
 const miniConfig = testConfig()
@@ -182,6 +181,9 @@ async function renderFooter(
     queuedPrompts?: QueuedPrompt[]
     onQueuedPromptAction?: (action: QueuedPromptAction, inboxID: string) => Promise<void>
     outputs?: StreamCommit[]
+    commits?: StreamCommit[]
+    fullscreen?: boolean
+    rows?: number
   } = {},
 ) {
   const [view, setView] = createSignal<FooterView>(input.view ?? { type: "prompt" })
@@ -192,11 +194,13 @@ async function renderFooter(
   const [queuedPrompts, setQueuedPrompts] = createSignal(input.queuedPrompts ?? [])
   const config = { ...(input.miniConfig ?? miniConfig), animations: input.miniConfig?.animations ?? false }
   const [miniSettings, setMini] = createSignal<Settings>(input.miniSettings ?? resolveSettings())
+  const transcript = new Transcript({ shellOutput: () => false, mono: () => false })
+  for (const commit of input.commits ?? []) transcript.append(commit)
   function Harness() {
     return (
       <Keymap.Provider config={config}>
         <FooterLayout
-          fullscreen
+          fullscreen={input.fullscreen ?? true}
           directory={() => "/tmp"}
           findFiles={async () => []}
           agents={() => input.agents ?? []}
@@ -234,8 +238,8 @@ async function renderFooter(
           onVariantSelect={() => {}}
           onRows={() => {}}
           onLayout={() => {}}
-          transcript={new Transcript({ shellOutput: () => false, mono: () => false })}
-          rows={() => input.height ?? 8}
+          transcript={transcript}
+          rows={() => input.rows ?? input.height ?? 8}
           onSelect={() => {}}
           onStatus={(status) => input.onStatus?.(status)}
           onSettingChange={(change) => input.onSettingChange?.(change)}
@@ -273,27 +277,38 @@ async function renderFooter(
   }
 }
 
-test("ctrl+o opens the full output of the last command, and esc goes back", async () => {
+test("ctrl+o opens the last entry in place of the prompt, and in full screen where it is", async () => {
   const output = Array.from({ length: 30 }, (_, index) => `row ${index + 1}`).join("\n")
-  const part = toolPart("shell", {
-    status: "completed",
-    input: { command: "bun test" },
-    metadata: { exit: 0 },
-    content: [{ type: "text", text: output }],
-  })
-  const app = await renderFooter({
-    height: 24,
-    outputs: [{ kind: "tool", source: "tool", text: "", phase: "final", partID: part.id, tool: "shell", part }],
-  })
+  const commit: StreamCommit = {
+    kind: "tool",
+    source: "tool",
+    text: "",
+    phase: "final",
+    partID: "activity:a",
+    activity: { id: "a", looks: [], commands: [{ id: "one", command: "bun test", status: "done", output }] },
+  }
+  const app = await renderFooter({ height: 24, fullscreen: false, outputs: [commit] })
   try {
     await app.renderOnce()
     app.mockInput.pressKey("o", { ctrl: true })
-    const frame = await app.waitForFrame((frame) => frame.includes("esc back") && frame.includes("Ran bun test"))
+    const frame = await app.waitForFrame((frame) => frame.includes("esc back") && frame.includes("$ bun test"))
     expect(frame).toContain("row 1")
     app.mockInput.pressEscape()
     await app.waitForFrame((frame) => !frame.includes("esc back"))
   } finally {
     app.cleanup()
+  }
+
+  const full = await renderFooter({ height: 50, rows: 4, commits: [commit], outputs: [commit] })
+  try {
+    await full.waitForFrame((frame) => frame.includes("Ran bun test"))
+    full.mockInput.pressKey("o", { ctrl: true })
+    const frame = await full.waitForFrame((frame) => frame.includes("row 30"))
+    expect(frame).not.toContain("esc back")
+    full.mockInput.pressKey("o", { ctrl: true })
+    await full.waitForFrame((frame) => !frame.includes("row 30") && frame.includes("Ran bun test"))
+  } finally {
+    full.cleanup()
   }
 })
 

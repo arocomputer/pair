@@ -52,7 +52,7 @@ These are the defaults. They come from OpenCode's `cli.json`, so a key you chang
 | enter                   | Send the prompt                                                     |
 | esc                     | Stop the model                                                      |
 | ctrl+p                  | Open the menu of commands                                           |
-| ctrl+o                  | Open the last command's output or the last change in full           |
+| ctrl+o                  | Open the last commands, thought or cut diff in full                 |
 | tab, with that open     | Go to an older one                                                  |
 | ctrl+x m                | Switch model                                                        |
 | ctrl+x a                | Switch agent                                                        |
