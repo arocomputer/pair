@@ -900,21 +900,16 @@ export class Footer implements FooterApi {
   }
 
   // The terminal rewraps what was printed into it when its width changes, and leaves the footer's old rows among them.
-  // So the terminal is cleared, its history too, and the chat printed again at the new width.
+  // So it is cleared, its history too, and the chat printed again at the new width.
   private reprint(): void {
     if (!this.printer || this.width === this.renderer.terminalWidth) return
     this.width = this.renderer.terminalWidth
-    try {
+    this.printer.reprint(() => {
       this.renderer.resetSplitFooterForReplay({ clearSavedLines: true })
-    } catch {
-      // The terminal is lent to an editor. It is cleared when it comes back.
-      return
-    }
-    this.flush()
-    this.kept = this.tail
-    this.printer.reset()
+      this.kept = this.tail
+    })
     if (!this.restoring) return
-    // The terminal no longer has the chat, so it prints as it loads.
+    // The terminal will no longer have the chat, so it prints as it loads.
     this.restoring = false
     this.printer.resume(false)
   }

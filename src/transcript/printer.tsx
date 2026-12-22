@@ -4,7 +4,7 @@
 // A row that is in the terminal's history is the terminal's: it scrolls, selects and rewraps it, and Mini cannot draw it
 // again. So an entry is printed once it is whole. A reply that is still being written prints the blocks that will not
 // change, and `live` says how many rows are left for the footer to draw until they are. When the terminal gets a new
-// width the footer clears it and `reset()` prints the chat again, since rows the terminal rewrapped fit nothing.
+// width `reprint()` prints the chat again, since rows the terminal rewrapped fit nothing.
 import {
   ImageRenderable,
   type BaseRenderable,
@@ -16,9 +16,10 @@ import {
   type SyntaxStyle,
 } from "@opentui/core"
 import { RendererContext, _render } from "@opentui/solid"
-import { createEffect, createRoot, createSignal, untrack, type Accessor, type Setter } from "solid-js"
+import { For, createEffect, createRoot, createSignal, untrack, type Accessor, type Setter } from "solid-js"
 import { entryFlags } from "./body"
 import { entrySyntax } from "./style"
+import { createSync, type Sync } from "./sync"
 import { Entry, type Item, type Transcript } from "./transcript"
 import type { MiniTheme } from "../chat/theme"
 import type { EntryBody } from "../chat/types"
@@ -26,11 +27,21 @@ import type { EntryBody } from "../chat/types"
 // With no more entries than this left to print, the printer is following a turn and not printing a chat again.
 const NEAR = 3
 
-type Open = {
-  item: Item
+// Entries laid out together when the chat is printed again. OpenTUI prints 8 pages a frame, and keys wait for one page.
+const PAGE = 32
+
+// OpenTUI takes at most 349,525 cells at once.
+const FRAME_CELLS = 300_000
+
+/** Entries drawn off screen. */
+type Sheet = {
   surface: ScrollbackSurface
   syntax: SyntaxStyle
   dispose: () => void
+}
+
+type Open = Sheet & {
+  item: Item
   /** Rows of the surface that are in the terminal already. */
   committed: number
   /** The entry as it was last measured, for the footer to draw. */
@@ -58,8 +69,11 @@ export class Printer {
   private busy = false
   // Rows were printed that may not be in the terminal yet.
   private waiting = false
-  // Goes up on reset and destroy, so work that was waiting stops.
+  // Goes up on reprint, reset and destroy, so work that was waiting stops.
   private epoch = 0
+  // Empties the terminal, while the chat waits to be printed again.
+  private clear: (() => void) | undefined
+  private sync: Sync
   private stop: () => void
   private held: boolean
 
@@ -80,6 +94,9 @@ export class Printer {
     },
   ) {
     this.held = options.held === true
+    this.sync = createSync(renderer)
+    // Each page listens to the renderer, and Node warns about more than ten, on the screen.
+    renderer.setMaxListeners(0)
     const [live, setLive] = createSignal<Live | undefined>()
     this.live = live
     this.setLive = setLive
@@ -108,16 +125,76 @@ export class Printer {
     for (let work; work !== this.work;) await (work = this.work)
   }
 
-  /**
-   * Starts again from the first entry: for another chat, where what is printed stays in the terminal, or to print this
-   * one again after the terminal was cleared.
-   */
+  /** Starts again from the first entry, for another chat. What is printed stays in the terminal. */
   public reset(): void {
     this.epoch++
+    this.clear = undefined
     this.close()
     this.setPrinted(0)
     this.setSent(0)
     this.pump()
+  }
+
+  /**
+   * Prints the chat again at a new width. It is laid out first, while the terminal keeps what it shows; then `clear`
+   * empties the terminal and the chat takes its place in one update. Another call before that starts over.
+   */
+  public reprint(clear: () => void): void {
+    this.epoch++
+    this.clear = clear
+    this.pump()
+  }
+
+  private async replace(clear: () => void, epoch: number): Promise<void> {
+    const gone = () => epoch !== this.epoch || this.renderer.isDestroyed
+    const pages: Array<Sheet & { items: Item[]; geometry: string }> = []
+    // Rows drawn before the terminal said how large its cells are cannot be printed after.
+    const geometry = () => {
+      const { terminalWidth, terminalHeight, widthMethod, resolution } = this.renderer
+      return [terminalWidth, terminalHeight, widthMethod, resolution?.width, resolution?.height].join()
+    }
+    try {
+      let count = 0
+      while (true) {
+        // Entries that arrive meanwhile are laid out too, up to a reply that is still being written.
+        const rest = untrack(this.transcript.items).slice(count, count + PAGE)
+        const open = rest.findIndex((item) => untrack(item.streaming))
+        const items = open === -1 ? rest : rest.slice(0, open)
+        if (items.length === 0) break
+        const page = { ...this.draw(items), items, geometry: geometry() }
+        pages.push(page)
+        await settle(page.surface)
+        // Keys and frames go first.
+        await new Promise((resolve) => setImmediate(resolve))
+        if (gone()) return
+        count += items.length
+      }
+      for (const page of pages) if (page.geometry !== geometry()) page.surface.render()
+
+      this.sync.hold()
+      clear()
+      this.clear = undefined
+      this.close()
+      for (const { surface, items } of pages) this.commit(surface, 0, surface.height, endsLine(items.at(-1)!))
+      this.setSent(count)
+      this.setPrinted(count)
+      // The end of a reply that is being written belongs to the same update.
+      await this.step(epoch)
+      while (!gone() && this.renderer["externalOutputQueue"].size > 0) await this.written()
+    } finally {
+      this.sync.release()
+      pages.forEach(discard)
+    }
+  }
+
+  /** Hands rows to the terminal, in parts when they are more than one frame takes. */
+  private commit(surface: ScrollbackSurface, from: number, to: number, trailingNewline: boolean): void {
+    const most = Math.max(1, Math.floor(FRAME_CELLS / surface.width))
+    for (let row = from; row < to; row += most) {
+      const end = Math.min(to, row + most)
+      surface.commitRows(row, end, { trailingNewline: end < to || trailingNewline })
+    }
+    this.waiting = true
   }
 
   /** Ends `held`. With `printed`, what the chat has so far counts as printed, up to a reply still being written. */
@@ -137,6 +214,7 @@ export class Printer {
     this.epoch++
     this.stop()
     this.close()
+    this.sync.destroy()
   }
 
   /**
@@ -176,6 +254,7 @@ export class Printer {
     this.work = (async () => {
       do {
         this.again = false
+        if (this.clear) await this.replace(this.clear, epoch)
         while ((await this.step(epoch)) && epoch === this.epoch);
       } while (this.again && epoch === this.epoch)
     })()
@@ -198,20 +277,8 @@ export class Printer {
     let drawn: EntryBody | undefined
     while (drawn !== untrack(item.body)) {
       drawn = untrack(item.body)
-      await open.surface.settle()
+      await settle(open.surface)
       if (gone()) return false
-      // An entry that lays itself out from its own width does so after the first layout.
-      open.surface.render()
-      await open.surface.settle()
-      if (gone()) return false
-      // Settling waits for highlighting, not for a picture to load.
-      const pictures = descendants(open.surface.root).filter((node) => node instanceof ImageRenderable)
-      if (pictures.length > 0) {
-        await Promise.all(pictures.map((picture) => picture.loadPromise?.catch(() => {})))
-        if (gone()) return false
-        await open.surface.settle()
-        if (gone()) return false
-      }
       if (untrack(item.streaming)) break
     }
 
@@ -234,13 +301,7 @@ export class Printer {
     // is the blank one the entry has there, so the footer starts a row further on.
     if (drawn) open.show(drawn)
     this.setLive(done ? undefined : { item: open.shown, rows: height - target - (target > 0 ? 1 : 0) })
-    if (target > from) {
-      // The banner leaves no empty row below it: it was in the footer, right above the prompt, and nothing may move.
-      open.surface.commitRows(from, target, {
-        trailingNewline: done ? !item.splash && entryFlags(untrack(item.commit)).trailingNewline : true,
-      })
-      this.waiting = true
-    }
+    if (target > from) this.commit(open.surface, from, target, !done || endsLine(item))
     if (!done) return false
     this.close()
     this.setPrinted(untrack(this.printed) + 1)
@@ -249,6 +310,12 @@ export class Printer {
   }
 
   private start(item: Item): Open {
+    const [body, show] = createSignal(untrack(item.body))
+    return { ...this.draw([item]), item, committed: 0, shown: { ...item, body }, show }
+  }
+
+  /** Draws entries below each other, off screen. */
+  private draw(items: Item[]): Sheet {
     const surface = this.renderer.createScrollbackSurface({ startOnNewLine: true })
     // A syntax style belongs to the scene that draws with it.
     const syntax = entrySyntax(untrack(this.options.theme), surface.renderContext.nativeScene)
@@ -259,34 +326,58 @@ export class Printer {
     const dispose = _render(
       (() => (
         <RendererContext.Provider value={surface.renderContext as unknown as CliRenderer}>
-          <box width="100%" flexDirection="column" paddingTop={item.gap}>
-            <Entry
-              item={item}
-              theme={theme}
-              mono={this.options.mono()}
-              agentColor={this.options.agentColor}
-              imagePreview={this.options.imagePreview}
-              rows={() => Math.max(1, Math.floor(this.renderer.terminalHeight / 2))}
-              expand={this.options.expand?.()}
-            />
-          </box>
+          <For each={items}>
+            {(item) => (
+              <box width="100%" flexDirection="column" paddingTop={item.gap}>
+                <Entry
+                  item={item}
+                  theme={theme}
+                  mono={this.options.mono()}
+                  agentColor={this.options.agentColor}
+                  imagePreview={this.options.imagePreview}
+                  rows={() => Math.max(1, Math.floor(this.renderer.terminalHeight / 2))}
+                  expand={this.options.expand?.()}
+                />
+              </box>
+            )}
+          </For>
         </RendererContext.Provider>
       )) as unknown as () => BaseRenderable,
       surface.root,
     )
-    const [body, show] = createSignal(untrack(item.body))
-    return { item, surface, syntax, dispose, committed: 0, shown: { ...item, body }, show }
+    return { surface, syntax, dispose }
   }
 
   private close(): void {
     const open = this.open
     this.open = undefined
     this.setLive(undefined)
-    if (!open) return
-    open.dispose()
-    if (!open.surface.isDestroyed) open.surface.destroy()
-    open.syntax.destroy()
+    if (open) discard(open)
   }
+}
+
+function discard(sheet: Sheet): void {
+  sheet.dispose()
+  if (!sheet.surface.isDestroyed) sheet.surface.destroy()
+  sheet.syntax.destroy()
+}
+
+/** Lays a surface out until its colours and pictures are in. */
+async function settle(surface: ScrollbackSurface): Promise<void> {
+  await surface.settle()
+  // An entry that lays itself out from its own width does so after the first layout.
+  surface.render()
+  await surface.settle()
+  // Settling waits for highlighting, not for a picture to load.
+  const pictures = descendants(surface.root).filter((node) => node instanceof ImageRenderable)
+  if (pictures.length === 0) return
+  await Promise.all(pictures.map((picture) => picture.loadPromise?.catch(() => {})))
+  await surface.settle()
+}
+
+/** The banner leaves no empty row below it: it was in the footer, right above the prompt, and nothing may move. */
+function endsLine(item: Item): boolean {
+  return !item.splash && entryFlags(untrack(item.commit)).trailingNewline
 }
 
 function descendants(node: Renderable): Renderable[] {

@@ -64,7 +64,7 @@ Mini runs on its own
 - A new theme or terminal colours redraw the chat in them. Rows printed before kept the old colours.
 - The messages you send have a line beside them, like the prompt, in the colour of the agent they went to.
 - Resizing rewraps the chat, and the prompt never breaks. Full screen follows the window as you drag it. Printed into
-  the terminal, the chat is printed again at the new width once you stop, which clears the terminal's history.
+  the terminal, the chat is printed again in one go at the new width once you stop, which clears the terminal's history.
 - Replies show word by word as they are written. Long paragraphs, lists and code used to appear only when they were done,
   and with tools hidden the whole reply did.
 - When the model's provider turns a request away, Mini says why and counts down to the next try.

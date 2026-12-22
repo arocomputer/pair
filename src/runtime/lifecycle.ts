@@ -9,6 +9,7 @@ import { isFallbackTitle } from "@opencode/util/session-title-fallback"
 import { createSignal } from "solid-js"
 import { setTerminalTitle } from "../base/renderer"
 import { exitText } from "../transcript/splash"
+import { synchronizedOutput } from "../transcript/sync"
 import { resolveTheme } from "../chat/theme"
 import type { CopyTarget } from "../chat/copy"
 import type { Update } from "../chat/update"
@@ -138,8 +139,9 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
       ? // Every step of a drag is drawn: only the rows on screen are laid out, so it costs little.
         { screenMode: "alternate-screen" as const, debounceDelay: RESIZE_DELAY }
       : {
-          // The footer and what prints above it go out in one frame.
+          // The footer and what prints above it go out in one frame, which the printer marks.
           screenMode: "split-footer" as const,
+          synchronizedOutput,
           footerHeight: FOOTER_HEIGHT,
           externalOutputMode: "capture-stdout" as const,
           clearOnShutdown: false,
