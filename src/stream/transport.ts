@@ -11,7 +11,6 @@ import type {
   SessionMessageInfo,
   SessionMessageUser,
   SessionInboxInfo,
-  ShellInfo,
   ShellOutputOutput,
 } from "@opencode/client/promise"
 import { ClientError } from "@opencode/client/promise"
@@ -23,14 +22,13 @@ import { createFragments, fragmentRef, type Fragments } from "./fragment"
 import { toolImageCommits, userImageCommits, type ImageCommit } from "./image"
 import { messagePrompt } from "../chat/session"
 import { createSubagentTracker, toolCommit } from "./subagent"
-import { commandRun, LONG, type Process } from "../chat/activity"
-import { changedPaths, editedTotal, liveStep, looksAround, plainRows, samePath, scriptCalls } from "../chat/step"
+import { editedTotal, liveStep, looksAround, scriptCalls } from "../chat/step"
+import { createHeld } from "./held"
 import { createPace } from "./pace"
-import { normalizeTool, text, toolOutputText } from "../chat/tool"
+import { normalizeTool } from "../chat/tool"
 import { isToolEvent, permissionTool, streamPartKey, toolFromEvent } from "./tool"
 import { REPLAY_LIMIT } from "../chat/types"
 import type {
-  Activity,
   FooterApi,
   FooterPatch,
   FooterView,
@@ -124,36 +122,6 @@ type Attempt = {
 
 type PendingPrompt = QueuedPrompt & { files: SessionMessageUser["files"] }
 
-/** The activity that is not printed yet, because more can still join it. */
-type Held = {
-  id: string
-  messageID: string
-  thought?: { parts: Map<string, string>; started?: number; ended?: number }
-  looks: Map<string, SessionMessageAssistantTool>
-  runs: Map<string, Run>
-}
-
-/** A command of the held activity. `parent` is the call it belongs to: itself, or the script that ran it. */
-type Run = {
-  call: SessionMessageAssistantTool
-  parent: string
-  /** What became of it, when its script or the turn is over and it never said how it ended. */
-  left?: "background" | "stopped"
-  /** What its script gave back, for a script of which nothing more is known. */
-  output?: string
-}
-
-/** The process of a command, from the server's events. */
-type Shell = Process & {
-  id: string
-  callID: string
-  command: string
-  // The run it belongs to.
-  run?: string
-  cursor: number
-  reading?: Promise<void>
-}
-
 type State = {
   permissions: PendingPermission[]
   forms: PendingForm[]
@@ -168,9 +136,6 @@ type State = {
   imageIDs: Set<string>
   fragments: Fragments
   tools: Map<string, SessionMessageAssistantTool>
-  held?: Held
-  thoughts: Set<string>
-  shells: Map<string, Shell>
   toolSources: Map<string, SessionMessageAssistantTool>
   finishedTools: Set<string>
   toolMessages: Set<string>
@@ -395,30 +360,15 @@ const replayedTypes = new Set<SessionMessageInfo["type"]>(["user", "assistant", 
 // briefly so the output commit renders inside it.
 const SHELL_OUTPUT_GRACE_MS = 1500
 
-// The live line above the prompt: how long a call runs before it shows, and how its output is read.
+/** How long a call runs before it shows above the prompt. */
 const LIVE_DELAY = 80
-const SHELL_POLL = 300
+/** The most that is kept of what a stopped shell wrote. */
 const SHELL_PAGE = 64 * 1024
-/** The most of a command's output that is kept, from its end. */
-const SHELL_KEEP = 256 * 1024
 /** How long the last of a command's output may hold up what comes after it. */
 const SHELL_LAST = 500
 
 function retryStep(retry: NonNullable<SessionMessageAssistant["retry"]>): LiveStep {
   return { text: retry.error.message, retry: { at: retry.at, attempt: retry.attempt } }
-}
-
-/** What a script gave back, as text. OpenCode sends a value that is not a string as JSON. */
-function scriptOutput(part: SessionMessageAssistantTool) {
-  const output = part.state.status === "completed" ? toolOutputText(part.name, part.state.content) : ""
-  try {
-    const value: unknown = JSON.parse(output)
-    if (typeof value === "string") return plainRows(value)
-    if (Array.isArray(value) && value.every((item) => typeof item === "string")) return plainRows(value.join("\n"))
-  } catch {
-    // Most output is not JSON.
-  }
-  return plainRows(output)
 }
 
 function skillCommit(messageID: string, name: string, skillID = messageID): StreamCommit {
@@ -519,8 +469,6 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     imageIDs: new Set(),
     fragments: createFragments(),
     tools: new Map(),
-    thoughts: new Set(),
-    shells: new Map(),
     toolSources: new Map(),
     finishedTools: new Set(),
     toolMessages: new Set(),
@@ -596,155 +544,41 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     aside = false,
   ) => {
     if (state.closed || controller.signal.aborted || input.footer.isClosed) return
-    const settling = !aside && state.held && (next.length > 0 || patch?.phase === "idle")
-    const commits = settling ? [heldCommit(state.held!), ...next] : next
+    const settling = (next.length > 0 && !aside && !held.running()) || patch?.phase === "idle"
+    const activity = settling ? held.take() : undefined
     writeOutput(
       { footer: input.footer, trace: input.trace },
-      { commits, updates: patch ? [{ type: "stream.patch", patch }] : undefined },
+      {
+        commits: activity ? [activity, ...next] : next,
+        updates: patch ? [{ type: "stream.patch", patch }] : undefined,
+      },
     )
-    if (settling) showLive()
+    if (activity) showLive()
   }
 
-  // Takes the held activity, as it is now. Whatever prints next goes below it.
-  const heldCommit = (held: Held): StreamCommit => {
-    if (held.thought) {
-      held.thought.ended ??= Date.now()
-      // OpenCode may say that a thought ended only after the reply has begun.
-      for (const key of held.thought.parts.keys()) state.thoughts.add(key)
-    }
-    for (const [key, run] of held.runs) {
-      run.left ??= "background"
-      state.finishedTools.add(key)
-    }
-    const activity = activityOf(held)
-    // The entry has their output now, also of one that goes on in the background.
-    for (const [key, run] of held.runs) {
-      const shell = shellOf(key, run)
-      if (shell) state.shells.delete(shell.id)
-    }
-    state.held = undefined
-    return {
-      kind: "tool",
-      source: "tool",
-      text: "",
-      phase: "final",
-      messageID: held.messageID,
-      partID: `activity:${held.id}`,
-      activity,
-      toolState: "completed",
-    }
-  }
-
-  const activityOf = (held: Held, looking: SessionMessageAssistantTool[] = []): Activity => ({
-    id: held.id,
+  const held = createHeld({
+    sessionID: input.sessionID,
     directory: input.location?.directory,
-    thought: held.thought && {
-      text: [...held.thought.parts.values()].filter(Boolean).join("\n\n"),
-      started: held.thought.started,
-      ended: held.thought.ended,
-    },
-    looks: [...held.looks.values(), ...looking],
-    commands: [...held.runs].map(([key, run]) => {
-      const command = commandRun(run.call, key, shellOf(key, run))
-      const output = command.output || run.output
-      if (command.status !== "running" || !run.left) return { ...command, output }
-      if (run.left === "stopped") return { ...command, output, status: "failed", ended: Date.now(), detail: "stopped" }
-      return { ...command, output, status: "done", ended: Date.now(), detail: "running in the background" }
-    }),
-  })
-
-  /** The held activity, or a new one below whatever was held when `joins` says it can't go on. */
-  const hold = (messageID: string, id: string, joins: (held: Held) => boolean): Held => {
-    if (state.held && joins(state.held)) return state.held
-    if (state.held) {
-      write([heldCommit(state.held)])
+    signal: controller.signal,
+    output: (query, options) => sdk.shell.output(query, options),
+    print: (commit) => {
+      write([commit])
       // At once, or its rows show both here and in the chat until the next ones do.
       showLive()
-    }
-    return (state.held = { id: `${messageID}:${id}`, messageID, looks: new Map(), runs: new Map() })
-  }
+    },
+    finished: state.finishedTools,
+  })
 
   /** Whether a thought is held to print as one row. One that isn't stays that way if the settings change meanwhile. */
   const holdsThought = (messageID: string, partID: string) => {
     if (input.thinking() && !input.full?.()) return true
-    state.thoughts.add(streamPartKey(messageID, partID))
+    held.skipThought(messageID, partID)
     return false
   }
 
-  const think = (messageID: string, partID: string, text: string, time: { started?: number; ended?: number }) => {
-    const key = streamPartKey(messageID, partID)
-    if (state.thoughts.has(key)) return
-    // Thoughts in a row read as one.
-    const held = hold(messageID, partID, (held) => !!held.thought && held.looks.size === 0)
-    held.thought ??= { parts: new Map(), started: time.started }
-    held.thought.parts.set(key, text)
-    held.thought.ended = time.ended
-    if (time.ended !== undefined) state.thoughts.add(key)
-    showLiveSoon()
+  const think = (...thought: Parameters<typeof held.think>) => {
+    if (held.think(...thought)) showLiveSoon()
   }
-
-  const look = (messageID: string, key: string, part: SessionMessageAssistantTool) =>
-    hold(messageID, part.id, () => true).looks.set(key, part)
-
-  const run = (messageID: string, key: string, call: SessionMessageAssistantTool, parent: string) => {
-    const held = state.held?.runs.has(key) ? state.held : hold(messageID, call.id, (held) => held.runs.size > 0)
-    held.runs.set(key, { ...held.runs.get(key), call, parent })
-  }
-
-  // OpenCode names the call that started a process, but a script has one call for all of its commands, so those are told
-  // apart by what they run, in order.
-  const shellOf = (key: string, run: Run): Shell | undefined => {
-    const command = run.call.state.status === "streaming" ? "" : text(run.call.state.input.command)
-    const shells = [...state.shells.values()].filter((shell) => shell.callID === run.parent)
-    const shell =
-      shells.find((shell) => shell.run === key) ?? shells.find((shell) => !shell.run && shell.command === command)
-    if (shell) shell.run = key
-    return shell
-  }
-
-  const shellStarted = (info: ShellInfo) => {
-    if (info.metadata.sessionID !== input.sessionID || typeof info.metadata.callID !== "string") return
-    const known = state.shells.get(info.id)
-    state.shells.set(info.id, {
-      ...(known ?? { output: "", cut: false, cursor: 0 }),
-      id: info.id,
-      callID: info.metadata.callID,
-      command: info.command,
-      status: info.status,
-      started: info.time.started,
-      ended: info.time.completed,
-      exit: info.exit,
-    })
-  }
-
-  /** Reads what a command has printed since the last time. */
-  const readShell = (shell: Shell): Promise<void> =>
-    (shell.reading ??= (async () => {
-      while (!controller.signal.aborted) {
-        const page = await sdk.shell.output(
-          {
-            id: shell.id,
-            cursor: shell.cursor,
-            limit: SHELL_PAGE,
-            location: input.location && { directory: input.location.directory },
-          },
-          { signal: controller.signal },
-        )
-        const output = shell.output + page.data.output
-        shell.output = output.slice(-SHELL_KEEP)
-        shell.cut ||= page.data.truncated || output.length > SHELL_KEEP
-        shell.cursor = page.data.cursor
-        // Only the end is kept, so a flood of output is skipped rather than read.
-        if (page.data.size - shell.cursor > SHELL_KEEP) {
-          shell.cursor = page.data.size - SHELL_KEEP
-          shell.output = ""
-          shell.cut = true
-        }
-        if (!page.data.output || shell.cursor >= page.data.size) return
-      }
-    })()
-      .catch(() => {})
-      .finally(() => (shell.reading = undefined)))
 
   let liveTimer: ReturnType<typeof setTimeout> | undefined
   let liveShown = false
@@ -768,38 +602,18 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       .filter((part) => part.name !== "shell" || part.state.status === "streaming")
     // Reads and searches that still run share the row they will print in.
     const looking = running.filter((part) => looksAround(part) && part.state.status !== "streaming")
-    const held = state.rootActive ? state.held : undefined
-    const activity = held
-      ? activityOf(held, looking)
-      : looking.length > 0
-        ? { id: "looking", directory, looks: looking, commands: [] }
-        : undefined
+    const activity =
+      (state.rootActive ? held.activity(looking) : undefined) ??
+      (looking.length > 0 ? { id: "looking", directory, looks: looking, commands: [] } : undefined)
     const steps = [
       ...(state.rootActive && state.retry ? [state.retry] : []),
       ...running.filter((part) => !looking.includes(part)).map((part) => liveStep(part, directory)),
     ]
-    followShells()
+    if (state.rootActive) held.follow(showLive)
+    else held.unfollow()
     if (steps.length === 0 && !activity && !liveShown) return
     liveShown = steps.length > 0 || activity !== undefined
     input.footer.event({ type: "stream.tools", steps, activity })
-  }
-
-  let followTimer: ReturnType<typeof setTimeout> | undefined
-  // The server does not send what a command prints until it ends, so ask for it once the command is taking long.
-  const followShells = () => {
-    clearTimeout(followTimer)
-    if (!state.held || !state.rootActive) return
-    const shells = [...state.held.runs].flatMap(([key, run]) => shellOf(key, run) ?? [])
-    const running = shells.filter((shell) => shell.ended === undefined)
-    if (running.length === 0) return
-    const age = Date.now() - Math.min(...running.map((shell) => shell.started))
-    followTimer = setTimeout(
-      () =>
-        void Promise.all(
-          running.filter((shell) => Date.now() - shell.started >= LONG).map((shell) => readShell(shell)),
-        ).then(showLive),
-      Math.max(SHELL_POLL, LONG - age),
-    )
   }
 
   let syncedPending: string[] | undefined
@@ -998,43 +812,21 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     const over = call.state.status === "completed" || call.state.status === "error"
     if (over) state.finishedTools.add(key)
     if (call.name === "shell" && call.state.status !== "streaming") {
-      if (render) run(messageID, key, call, script)
+      if (render) held.run(messageID, call, script)
       return
     }
     if (!over || !render) return
-    if (looksAround(call) && call.state.status === "completed") return void look(messageID, key, call)
-    // What a script read only to change it says nothing new.
-    const own = streamPartKey(messageID, `${script}:`)
-    const paths = changedPaths(call)
-    for (const [key, read] of state.held?.looks ?? []) {
-      const path = read.name === "read" && read.state.status !== "streaming" ? text(read.state.input.path) : ""
-      if (key.startsWith(own) && paths.some((changed) => samePath(changed, path))) state.held!.looks.delete(key)
-    }
-    if (state.held && !state.held.thought && state.held.looks.size + state.held.runs.size === 0) state.held = undefined
-    write(
-      [{ ...toolCommit(call, messageID, input.location?.directory), script }],
-      undefined,
-      looksAround(call) || commandsRun(),
-    )
+    if (looksAround(call) && call.state.status === "completed") return held.look(messageID, call)
+    held.unlook(messageID, script, call)
+    write([{ ...toolCommit(call, messageID, input.location?.directory), script }], undefined, looksAround(call))
   }
-
-  /** The turn was interrupted, and its commands with it. */
-  const stopRuns = () => {
-    for (const run of state.held?.runs.values() ?? []) run.left ??= "stopped"
-  }
-
-  const commandsRun = () =>
-    !!state.held && [...state.held.runs.values()].some((run) => run.call.state.status === "running" && !run.left)
 
   /** A script as the calls it made and the files it changed, each as it comes. */
   const renderScript = (messageID: string, part: SessionMessageAssistantTool, render: boolean) => {
     const calls = scriptCalls(part)
     for (const call of calls) renderCall(messageID, call, render, part.id)
     if (part.state.status === "running" || !render) return
-    const runs = [...(state.held?.runs.values() ?? [])].filter((run) => run.parent === part.id)
-    for (const run of runs) run.left = part.state.status === "error" ? "stopped" : "background"
-    const known = [...state.shells.values()].some((shell) => shell.callID === part.id)
-    if (runs.length > 0 && !known) runs.at(-1)!.output = scriptOutput(part)
+    held.endScript(part)
     const commit = toolCommit(part, messageID, input.location?.directory)
     const edited = editedTotal(calls)
     if (edited) write([{ ...commit, part: undefined, partID: `${commit.partID}:total`, edited }], undefined, true)
@@ -1168,7 +960,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
           const ended = item.time?.completed ?? (writing ? undefined : (item.time?.created ?? 0))
           if (render && input.thinking())
             think(message.id, fragment.partID, item.text, { started: item.time?.created, ended })
-          else state.thoughts.add(streamPartKey(message.id, fragment.partID))
+          else held.skipThought(message.id, fragment.partID)
           continue
         }
         if (render && input.thinking() && item.text.length > update.previous.length)
@@ -1341,10 +1133,10 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       : []
     state.rootActive = input.sessionID in active
     // Commands that started before Mini listened.
-    if (state.rootActive && state.held && state.held.runs.size > 0)
+    if (state.rootActive && held.hasCommands())
       await client.shell
         .list({ location: input.location && { directory: input.location.directory } }, options)
-        .then((shells) => shells.data.forEach(shellStarted))
+        .then((shells) => shells.data.forEach(held.shellStarted))
         .catch(() => {})
     if (!current(attempt)) return
     syncBlockers()
@@ -1373,13 +1165,10 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       void refreshCatalog(attempt)
       return
     }
-    if (event.type === "shell.created") return shellStarted(event.data.info)
+    if (event.type === "shell.created") return held.shellStarted(event.data.info)
     if (event.type === "shell.exited") {
-      const shell = state.shells.get(event.data.id)
-      if (!shell) return
-      Object.assign(shell, { ended: event.created, status: event.data.status, exit: event.data.exit })
-      // A read that was going on may have missed the end.
-      const read = Promise.resolve(shell.reading).then(() => readShell(shell))
+      const { id, status, exit } = event.data
+      const read = held.shellEnded(id, { ended: event.created, status, exit })
       pace.hold(Promise.race([read, wait(SHELL_LAST, controller.signal)]))
       return
     }
@@ -1769,7 +1558,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       state.executionEpoch++
       state.retry = undefined
       for (const messageID of [...state.quietText.keys()]) flushQuietText(messageID)
-      if (event.type === "session.execution.interrupted") stopRuns()
+      if (event.type === "session.execution.interrupted") held.stop()
       paintIdle("")
       const current = state.wait
       if (!current) return
@@ -2165,7 +1954,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       await sdk.session.interrupt({ sessionID: input.sessionID, resume: true }).then(
         () => {
           if (state.executionEpoch !== epoch) return
-          stopRuns()
+          held.stop()
           paintIdle(blockerStatus(state.view))
         },
         () => {},
@@ -2184,9 +1973,10 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       if (!closing) {
         // The next chat uses the same footer, and must not inherit what was running in this one.
         pace.flush()
-        if (state.held) write([heldCommit(state.held)])
+        const activity = held.take()
+        if (activity) write([activity])
         clearTimeout(liveTimer)
-        clearTimeout(followTimer)
+        held.unfollow()
         if (liveShown && !input.footer.isClosed) input.footer.event({ type: "stream.tools", steps: [] })
         state.quietText.clear()
         showHeld()

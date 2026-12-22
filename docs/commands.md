@@ -73,3 +73,6 @@ In [full screen](settings.md#where-the-chat-goes) Mini scrolls the chat itself, 
 | ctrl+x f                | Find text in the chat. enter steps to older matches                 |
 
 Dragging over the chat copies what you select. Set `"mouse": false` in `cli.json` to leave the mouse to your terminal.
+
+Click in the prompt to move the cursor there. Outside full screen this works in Ghostty and kitty, whose wheel and text
+selection stay as they are. In kitty, click on the cursor's row or below it.

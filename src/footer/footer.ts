@@ -21,6 +21,7 @@ import type { Update } from "../chat/update"
 import { FooterLayout } from "./view"
 import { Transcript, transcriptText } from "../transcript/transcript"
 import { Printer } from "../transcript/printer"
+import { createClicks } from "./click"
 import { entryBody } from "../transcript/body"
 import { monoFrame } from "../chat/mono"
 import { terminalClipboard, type OwnedClipboardService } from "../context/clipboard"
@@ -262,6 +263,7 @@ export class Footer implements FooterApi {
   private paletteRefreshQueued = false
   private themeRefreshTimeouts: NodeJS.Timeout[] = []
   private unsubscribeThemeSignal = () => {}
+  private stopClicks = () => {}
 
   constructor(
     private renderer: CliRenderer,
@@ -416,6 +418,7 @@ export class Footer implements FooterApi {
     this.renderer.on(CliRenderEvents.THEME_MODE, this.handleThemeRefresh)
     this.renderer.prependInputHandler(this.handleThemeNotification)
     this.unsubscribeThemeSignal = options.subscribeThemeSignal(this.handleThemeSignal)
+    if (this.printer && options.miniConfig.mouse) this.stopClicks = createClicks(renderer)
 
     const footer = this
     void render(
@@ -1355,6 +1358,7 @@ export class Footer implements FooterApi {
     this.renderer.off(CliRenderEvents.THEME_MODE, this.handleThemeRefresh)
     this.renderer.removeInputHandler(this.handleThemeNotification)
     this.unsubscribeThemeSignal()
+    this.stopClicks()
     for (const timeout of this.themeRefreshTimeouts) clearTimeout(timeout)
     this.themeRefreshTimeouts.length = 0
     this.prompts.clear()

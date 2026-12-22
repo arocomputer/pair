@@ -17,8 +17,8 @@ table. `test/` has the same folders, and [`test/rules.test.ts`](../test/rules.te
 | `component/`  | Pieces any screen can use: a diff (`patch`), the spinner (`spinner`, `dots`), the mark of what is running (`pulse`), moving light on text (`shimmer`), the update animation (`progress`)                                                  |
 | `chat/`       | What a chat is, with no drawing: the shared types, tool calls and how they read (`tool`, `step`), commands and thoughts in a few rows (`activity`, `shell`), sessions and what the server offers (`session`, `catalog`), and the state behind each question   |
 | `transcript/` | Drawing the chat: how an entry prints (`body`, `activity`), its colours (`style`) and look (`entry`), the scrolling view (`transcript`), printing into the terminal instead (`printer`), and the banners (`splash`)                                            |
-| `stream/`     | Following a session on the server: prompts out, events in as transcript entries (`transport`), subagents, images, the speed text appears at (`pace`), and joining streamed text with stored text (`fragment`)                          |
-| `footer/`     | The screen Mini owns (`footer`, `view`): the prompt, its menus (`command`, `menu`), and what replaces the prompt: permissions, forms, output, a subagent, find, the update box                     |
+| `stream/`     | Following a session on the server: prompts out, events in as transcript entries (`transport`), subagents, images, the commands and thoughts that wait to print together (`held`), the speed text appears at (`pace`), and joining streamed text with stored text (`fragment`)                          |
+| `footer/`     | The screen Mini owns (`footer`, `view`): the prompt, clicks on it (`click`), its menus (`command`, `menu`), and what replaces the prompt: permissions, forms, output, a subagent, find, the update box                     |
 | `runtime/`    | One run from start to exit (`runtime`): what the first frame needs (`boot`), the terminal's start and stop (`lifecycle`), and prompts one at a time (`queue`)                                      |
 | `cli/`        | The `mini` command: finding or starting OpenCode's server (`server`, `startup`), choosing the session (`target`, `open`), `cli.json` on disk (`config`), and updating both programs (`update`, `release`, `restart`) |
 | `cli.ts`      | The entry point: reads the flags and runs the rest                                                                                                                                                 |
@@ -38,6 +38,7 @@ runtime/runtime                           one run, start to exit
   ├─ stream/transport    sends the prompt, follows the server's events
   │    chat/step            what each tool call reads as
   │    chat/activity        commands and thoughts as rows
+  │    stream/held          commands and thoughts, until they print together
   │    stream/pace          text at reading speed
   │    stream/fragment      streamed text joined with what the server stored
   │    footer/permission    a question from the server, in place of the prompt

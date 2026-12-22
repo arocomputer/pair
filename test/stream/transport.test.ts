@@ -2664,6 +2664,51 @@ describe("V2 mini transport", () => {
     await transport.close()
   })
 
+  test("what prints while a command runs goes above its entry, which still says how it ended", async () => {
+    const events = feed()
+    events.push(connected())
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: sdk({ streams: [events] }),
+      sessionID: "ses_1",
+      thinking: () => false,
+      footer: ui.api,
+    })
+    const call = (id: string) => ({ sessionID: "ses_1", assistantMessageID: "msg_tools", id, executed: true })
+    toolEvents(events, "test", "shell", { command: "bun test" }, "running")
+    toolEvents(events, "shot", "read", { path: "shot.png" }, "running")
+    events.push({
+      id: "evt_shot_end",
+      created: 3,
+      type: "session.tool.success",
+      durable: durable("ses_1", 0, 2),
+      data: {
+        ...call("shot"),
+        metadata: {},
+        content: [{ type: "file", uri: "data:image/png;base64,cG5n", mime: "image/png", name: "shot.png" }],
+      },
+    })
+    // A script with a syntax error, which made no calls.
+    toolEvents(events, "script", "execute", { code: "(" }, "failed")
+    events.push({
+      id: "evt_test_end",
+      created: 4,
+      type: "session.tool.failed",
+      durable: durable("ses_1", 0, 2),
+      data: { ...call("test"), metadata: {}, error: { type: "unknown", message: "2 fail" } },
+    })
+    await Bun.sleep(0)
+    await transport.close()
+
+    expect(
+      ui.commits.map(
+        (item) =>
+          item.activity?.commands.map((command) => [command.command, command.status, command.output]) ??
+          (item.image ? "image" : item.part?.id),
+      ),
+    ).toEqual(["image", "script", [["bun test", "failed", "2 fail"]]])
+  })
+
   test("a script's commands and changes print as if the model made each call, with how its processes ended", async () => {
     const events = feed()
     events.push(connected())

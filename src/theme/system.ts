@@ -136,8 +136,7 @@ function generateGrayScale(bg: RGBA, isDark: boolean): Record<number, RGBA> {
 function generateMutedTextColor(bg: RGBA, isDark: boolean): RGBA {
   const luminance = 0.299 * bg.r * 255 + 0.587 * bg.g * 255 + 0.114 * bg.b * 255
   if (isDark) {
-    // Dark enough to stand apart from the text beside it.
-    const gray = Math.min(Math.floor(138 + luminance * 0.3), 170)
+    const gray = luminance < 10 ? 180 : Math.min(Math.floor(160 + luminance * 0.3), 200)
     return RGBA.fromInts(gray, gray, gray)
   }
 

@@ -1866,6 +1866,26 @@ test("footer submits slash autocomplete selections without dispatching shell com
   }
 })
 
+test("the @ menu closes when the cursor leaves the mention, and Enter then keeps the text", async () => {
+  const submitted: string[] = []
+  const app = await renderFooter({
+    agents: [{ id: "explore", name: "Explore", mode: "subagent", hidden: false }],
+    onSubmit: (prompt) => submitted.push(prompt.text) > 0,
+  })
+  try {
+    await app.renderOnce()
+    await app.mockInput.typeText("fix it with @exp")
+    await app.waitForFrame((frame) => frame.includes("@explore") || frame.includes("@Explore"))
+    for (let step = 0; step < 6; step++) app.mockInput.pressArrow("left")
+    await app.waitForFrame((frame) => !/@explore/i.test(frame))
+    app.mockInput.pressEnter()
+    await app.waitFor(() => submitted.length > 0)
+    expect(submitted).toEqual(["fix it with @exp"])
+  } finally {
+    app.cleanup()
+  }
+})
+
 test("footer closes settings with ctrl-c instead of arming exit", async () => {
   const app = await renderFooter({ height: 20 })
 

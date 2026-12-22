@@ -1147,6 +1147,7 @@ export function FooterLayout(props: FooterLayoutProps) {
                               images={composer.images}
                               layout={composer.layout}
                               onContentChange={composer.onContentChange}
+                              onCursorChange={composer.onCursorChange}
                               onSizeChange={composer.onSizeChange}
                               bind={composer.bind}
                             />

@@ -174,6 +174,7 @@ export type PromptState = {
   onKeyDown: (event: KeyEvent) => void
   onPaste: (event: PasteEvent) => Promise<void>
   onContentChange: () => void
+  onCursorChange: () => void
   onSizeChange: () => void
   current: () => Prompt
   replacePrompt: (prompt: Prompt, cursor?: number) => void
@@ -235,6 +236,7 @@ export function PromptBody(props: {
   images: Accessor<ReadonlyArray<{ uri: string }>>
   layout: Accessor<ReturnType<typeof promptLayout>>
   onContentChange: () => void
+  onCursorChange: () => void
   onSizeChange: () => void
   bind: (area?: TextareaRenderable) => void
 }) {
@@ -343,6 +345,7 @@ export function PromptBody(props: {
             void props.onPaste(event).finally(refreshPasteLayout)
           }}
           onContentChange={props.onContentChange}
+          onCursorChange={props.onCursorChange}
           ref={(next) => {
             area = next
           }}
@@ -1545,6 +1548,10 @@ export function createPromptState(input: PromptInput): PromptState {
       syncDraft()
       refresh()
       scheduleRows()
+    },
+    // A menu completes what is before the cursor, so it follows it, and closes once that is something else.
+    onCursorChange: () => {
+      if (visible()) refresh()
     },
     onSizeChange: scheduleRows,
     current: () => {

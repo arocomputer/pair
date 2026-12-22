@@ -37,6 +37,8 @@ Mini runs on its own
   new replies leave you where you are while you read further up. When you quit, the chat stays in the terminal.
 - In full screen, dragging over the chat copies what you selected, and ctrl+x f finds text in it. OpenCode's
   `mouse: false` setting leaves the mouse to the terminal.
+- Click in the prompt to move the cursor there. When the chat prints into the terminal, that takes one that passes on
+  clicks, such as Ghostty or kitty.
 
 ### Improved
 
@@ -68,6 +70,7 @@ Mini runs on its own
 
 ### Fixed
 
+- The `@` and `/` menus close when the cursor leaves the word they complete. Enter could replace the text in between.
 - A command that fails inside a script says so. OpenCode reports those as completed.
 - The prompt no longer drops a row just after Mini starts.
 - ctrl+c closes the agent menu, as it does the others.
