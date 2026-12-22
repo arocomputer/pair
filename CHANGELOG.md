@@ -61,6 +61,7 @@ Pair runs on its own
 
 ### Fixed
 
+- The prompt no longer drops a row just after Pair starts.
 - ctrl+c closes the agent menu, as it does the others.
 - A `!` command that fails prints its output in full rows. They could run together.
 - Closing the terminal window closes Pair. It could keep running and use half a CPU core.

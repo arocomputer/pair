@@ -233,8 +233,9 @@ export class Printer {
     if (drawn) open.show(drawn)
     this.setLive(done ? undefined : { item: open.shown, rows: height - target - (target > 0 ? 1 : 0) })
     if (target > from) {
+      // The banner leaves no empty row below it: it was in the footer, right above the prompt, and nothing may move.
       open.surface.commitRows(from, target, {
-        trailingNewline: done ? entryFlags(untrack(item.commit)).trailingNewline : true,
+        trailingNewline: done ? !item.splash && entryFlags(untrack(item.commit)).trailingNewline : true,
       })
       this.waiting = true
     }

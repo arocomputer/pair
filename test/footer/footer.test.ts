@@ -528,6 +528,25 @@ test("find jumps to the newest entry that holds the text, and enter steps to old
   }
 })
 
+test("the prompt stays where it is as the starting banner is printed", async () => {
+  const app = await setup({ mono: false, printed: true, startup: { version: "test", detail: "/project" } })
+  // The terminal row the footer ends on. OpenTUI has no public name for where the footer starts.
+  // oxlint-disable-next-line no-restricted-globals
+  const bottom = () => (Reflect.get(app.renderer, "renderOffset") as number) + app.renderer.footerHeight
+  try {
+    await screen(app)
+    const before = bottom()
+    expect(before).toBeGreaterThan(0)
+    app.footer.finishStartup()
+    await screen(app)
+    expect(app.renderer.root.findDescendantById("mini-startup")).toBeUndefined()
+    expect(bottom()).toBe(before)
+  } finally {
+    app.footer.destroy()
+    app.renderer.destroy()
+  }
+})
+
 test("a sent prompt of several rows keeps the footer's height until it prints as a message", async () => {
   const app = await setup({ printed: true })
   try {
