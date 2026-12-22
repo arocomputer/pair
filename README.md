@@ -1,6 +1,4 @@
-# Pair
-
-A terminal interface for OpenCode.
+<p align="center">A terminal interface for OpenCode.</p>
 
 Pair is built on [OpenCode](https://opencode.ai). Your models, logins, tools and chats are OpenCode's, and so are your
 theme and keys. The interface is OpenCode's mini mode with tweaks: tools you can follow, replies that stream word by
