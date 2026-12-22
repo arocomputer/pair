@@ -28,6 +28,7 @@ Mini runs on its own
 - Commands in a row share one line that names what they run. One that takes longer than five seconds, or fails, gets a
   line of its own with the end of its output, which follows along while it runs.
 - Every changed file shows its diff as soon as the edit lands, also when a script made it, and a total comes last.
+  When a script changes one file again and again, its later changes show as one diff at the end.
 - ctrl+o opens the last commands, thought or cut diff in full. It opens above the prompt, where tab goes to older ones,
   and in full screen right where it is. There, clicking a group of commands or a thought opens it too.
 - Choose where the chat goes. By default it prints into your terminal, which scrolls, selects and searches it as it
@@ -70,6 +71,8 @@ Mini runs on its own
 
 ### Fixed
 
+- A code block added in a diff no longer colours the removed rows beside it as code.
+- A pasted image shows as `[Image 1]` in your message, without its file name on a row below.
 - The `@` and `/` menus close when the cursor leaves the word they complete. Enter could replace the text in between.
 - A command that fails inside a script says so. OpenCode reports those as completed.
 - The prompt no longer drops a row just after Mini starts.

@@ -2,7 +2,7 @@
 // done. Reads and searches in a row become one line, as in OpenCode's `routes/session/group-view.tsx`.
 import stripAnsi from "strip-ansi"
 import type { SessionMessageAssistantTool } from "@opencode/client/promise"
-import { clipPatch, trimContext } from "../base/diff"
+import { clipPatch, joinPatches, trimContext } from "../base/diff"
 import { isRecord } from "../base/record"
 import { Locale } from "../base/locale"
 import { primitiveInputSummary, toolDisplayContent, toolDisplayMetadata, webSearchProviderName } from "../base/tool"
@@ -42,6 +42,7 @@ const PREPARING: Record<string, string> = {
 }
 
 type Input = Record<string, unknown>
+type Changed = ReturnType<typeof patchFiles>[number] & { changes?: number }
 /** `verb` is how `live` starts, when the rest of it is a name. */
 type Words = { live: string; title: string; verb?: string }
 
@@ -110,8 +111,8 @@ export function samePath(left: string, right: string) {
 
 /**
  * What a script did, as if the model had made each call itself. OpenCode lists the files a script changed apart from its
- * calls, so each file becomes a patch of its own, in the place of the call that changed it. A change without a diff has
- * only its name, once the script is over and no diff can still come.
+ * calls, so each file becomes a patch of its own, in the place of the call that changed it. Once the script is over, a
+ * change without a diff has only its name, and what else happened to a file that changed before becomes one patch.
  */
 export function scriptCalls(part: SessionMessageAssistantTool): SessionMessageAssistantTool[] {
   const calls = executeCalls(part)
@@ -120,16 +121,24 @@ export function scriptCalls(part: SessionMessageAssistantTool): SessionMessageAs
   const over = part.state.status !== "running"
   const taken = new Set<number>()
   const changing: string[] = []
-  const change = (id: string, file: (typeof files)[number], tight = false): SessionMessageAssistantTool => ({
+  const firsts = files.filter((file, index) => files.findIndex((other) => other.file === file.file) === index)
+  const again = new Map<string, Changed[]>()
+  const change = (id: string, file: Changed, tight = false): SessionMessageAssistantTool => ({
     type: "tool",
     id: `${part.id}:${id}`,
     name: "patch",
     time: { created: part.time.ran ?? part.time.created },
     state: { status: "completed", input: {}, metadata: { files: [{ ...file }], tight }, content: [NO_OUTPUT] },
   })
+  const repeat = (name: string, file: Changed) => {
+    again.set(name, [...(again.get(name) ?? []), file])
+    return []
+  }
   const listed = (index: number) => {
     taken.add(index)
-    return change(`file:${index}`, files[index]!, index >= ROOMY_FILES)
+    const file = files[index]!
+    const first = firsts.indexOf(file)
+    return first === -1 ? repeat(file.file, file) : [change(`file:${index}`, file, first >= ROOMY_FILES)]
   }
   const out = calls.flatMap((call, index) => {
     if (!CHANGES.has(canonicalToolName(call.name)) || call.state.status === "error") return [call]
@@ -140,21 +149,41 @@ export function scriptCalls(part: SessionMessageAssistantTool): SessionMessageAs
     }
     return paths.flatMap((path) => {
       // The closest name that fits: `/work/src/index.ts` also ends as the `index.ts` of the top folder does.
-      const distance = (at: number) => Math.abs(files[at]!.file.length - path.length)
+      const distance = (file: Changed) => Math.abs(file.file.length - path.length)
       const at = files
         .flatMap((file, at) => (!taken.has(at) && samePath(file.file, path) ? [at] : []))
+        .sort((left, right) => distance(files[left]!) - distance(files[right]!))[0]
+      if (at !== undefined) return listed(at)
+      if (!over) return []
+      const file: Changed = { file: path, status: "modified" }
+      const known = firsts
+        .filter((other) => samePath(other.file, path))
         .sort((left, right) => distance(left) - distance(right))[0]
-      if (at !== undefined) return [listed(at)]
-      return over ? [change(`${index}:${path}`, { file: path, status: "modified" })] : []
+      if (known) return repeat(known.file, file)
+      firsts.push(file)
+      return [change(`${index}:${path}`, file)]
     })
   })
   // What the script wrote without a call of a tool.
   const rest = files.flatMap((file, index) =>
-    taken.has(index) || changing.some((path) => samePath(path, file.file)) ? [] : [listed(index)],
+    taken.has(index) || changing.some((path) => samePath(path, file.file)) ? [] : listed(index),
   )
-  return [...out, ...rest]
+  const repeats = over ? [...again].map(([name, files]) => change(`again:${name}`, joined(name, files), true)) : []
+  return [...out, ...rest, ...repeats]
 }
 
+/** A file's changes as one. Without a diff, or counts, that one of them lacks. */
+function joined(name: string, files: Changed[]): Changed {
+  const last = files.at(-1)!
+  if (files.length === 1) return { ...last, file: name }
+  const patches = files.flatMap((file) => (file.patch?.includes("@@") ? [file.patch] : []))
+  const patch = patches.length === files.length ? joinPatches(patches) : undefined
+  const sum = (key: "additions" | "deletions") =>
+    files.every((file) => file[key] !== undefined) ? files.reduce((sum, file) => sum + file[key]!, 0) : undefined
+  const counts =
+    patch === "" ? { additions: 0, deletions: 0 } : { additions: sum("additions"), deletions: sum("deletions") }
+  return { ...last, ...counts, file: name, patch, changes: files.length }
+}
 /** What a script changed in all, once it changed more than one file. Counts are left out unless every file has them. */
 export function editedTotal(calls: SessionMessageAssistantTool[]): StreamCommit["edited"] {
   const items = calls
@@ -344,7 +373,7 @@ export function toolBody(part: SessionMessageAssistantTool, directory?: string, 
     ])
   }
   if (tool.name === "edit" || tool.name === "patch") {
-    const files = patchFiles(metadata)
+    const files: Changed[] = patchFiles(metadata)
     if (files.length === 0) return steps([{ mark: "changed", title, detail: time }])
     return steps(
       files.map((file, index) => {
@@ -358,6 +387,7 @@ export function toolBody(part: SessionMessageAssistantTool, directory?: string, 
           title: file.status === "moved" ? `${toolPath(file.from, { directory })} → ${name}` : name,
           added: lines.added,
           removed: lines.removed || (file.status === "deleted" ? file.deletions : lines.removed),
+          detail: file.changes ? count(file.changes, "more change") : undefined,
           // A deleted file is summed up by its size.
           ...(patch.trim() && (full || file.status !== "deleted")
             ? diffRows(

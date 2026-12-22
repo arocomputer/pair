@@ -485,6 +485,8 @@ export type StreamCommit = {
   kind: EntryKind
   text: string
   image?: string
+  /** The message this image was sent with names it in its text. */
+  mentioned?: boolean
   phase: StreamPhase
   source: StreamSource
   compaction?: true

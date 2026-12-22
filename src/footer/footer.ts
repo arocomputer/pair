@@ -370,6 +370,7 @@ export class Footer implements FooterApi {
       quiet: () => this.miniSettings().tools === "hide",
       mono: () => this.miniSettings().mono,
       markdown: options.miniConfig.session?.markdown,
+      imagePreview: options.miniConfig.session?.image_preview === true,
     })
     this.width = renderer.terminalWidth
     this.restoring = options.restored !== undefined && !options.fullscreen

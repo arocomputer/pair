@@ -134,3 +134,48 @@ export function trimContext(patch: string, keep: number) {
   })
   return patch.slice(0, starts[0]!.index) + hunks.join("")
 }
+
+/** Several changes to one file as one patch, in order. A change that only rewrites what an earlier one wrote joins it. */
+export function joinPatches(patches: string[]) {
+  const side = (rows: string[], other: string) =>
+    rows.filter((row) => !row.startsWith(other)).map((row) => row.slice(1))
+  const same = (left: string[], right: string[]) => left.join("\n") === right.join("\n")
+  const hunks: Array<{ before: number; after: number; note: string; rows: string[] }> = []
+  for (const patch of patches) {
+    const starts = [...patch.matchAll(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/gm)]
+    starts.forEach((match, index) => {
+      const rows = patch
+        .slice(match.index + match[0].length + 1, starts[index + 1]?.index)
+        .replace(/\n$/, "")
+        .split("\n")
+        .filter((row) => !row.startsWith("\\"))
+      const [before, after] = [Number(match[1]), Number(match[2])]
+      const old = side(rows, "+")
+      const earlier = hunks.find((hunk) => hunk.after === before && same(side(hunk.rows, "-"), old))
+      if (!earlier) return hunks.push({ before, after, note: match[3]!, rows })
+      const [from, to] = [side(earlier.rows, "+"), side(rows, "-")]
+      const top = from.findIndex((row, at) => row !== to[at])
+      const start = top === -1 ? Math.min(from.length, to.length) : top
+      const most = Math.min(from.length, to.length) - start
+      let end = 0
+      while (end < most && from.at(-1 - end) === to.at(-1 - end)) end++
+      earlier.rows = [
+        ...from.slice(0, start).map((row) => ` ${row}`),
+        ...from.slice(start, from.length - end).map((row) => `-${row}`),
+        ...to.slice(start, to.length - end).map((row) => `+${row}`),
+        ...to.slice(to.length - end).map((row) => ` ${row}`),
+      ]
+    })
+  }
+  const changed = hunks.filter((hunk) => hunk.rows.some((row) => !row.startsWith(" ")))
+  if (changed.length === 0) return ""
+  return (
+    patches[0]!.slice(0, patches[0]!.search(/^@@/m)) +
+    changed
+      .map(({ before, after, note, rows }) => {
+        const [old, now] = [side(rows, "+").length, side(rows, "-").length]
+        return `@@ -${before},${old} +${after},${now} @@${note}\n${rows.join("\n")}\n`
+      })
+      .join("")
+  )
+}

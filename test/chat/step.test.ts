@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import type { SessionMessageAssistantTool } from "@opencode/client/promise"
 import { liveRows } from "../../src/footer/live"
 import { editedTotal, exploredTitle, liveStep, scriptCalls, stepMatters, toolBody } from "../../src/chat/step"
-import { clipPatch } from "../../src/base/diff"
+import { clipPatch, joinPatches } from "../../src/base/diff"
 import { toolPart } from "../fixture/tool"
 
 type Completed = Extract<SessionMessageAssistantTool["state"], { status: "completed" }>
@@ -228,4 +228,39 @@ test("a script's change finds its diff among files that end the same", () => {
     "src/index.ts",
     "index.ts",
   ])
+})
+
+test("a file a script keeps changing shows its first change at once, and the others as one when the script is over", () => {
+  const write = (file: string, from: number, to: number) => ({
+    file,
+    status: "modified",
+    additions: 1,
+    deletions: 1,
+    patch: `--- ${file}\n+++ ${file}\n@@ -1,2 +1,2 @@\n-v${from}\n+v${to}\n same\n\\ No newline at end of file\n`,
+  })
+  const files = [write("a.json", 0, 1), write("b.json", 0, 1), write("a.json", 1, 2), write("a.json", 2, 3)]
+  const metadata = { files, toolCalls: [] } as unknown as Record<string, never>
+  const input = { code: "" }
+  const shown = (part: SessionMessageAssistantTool) =>
+    scriptCalls(part)
+      .flatMap((call) => steps(call))
+      .map((step) => [step.title, step.added, step.removed, step.detail])
+  const first = [
+    ["a.json", 1, 1, undefined],
+    ["b.json", 1, 1, undefined],
+  ]
+  expect(shown(toolPart("execute", { status: "running", input, metadata }))).toEqual(first)
+  const over = done("execute", input, metadata)
+  expect(shown(over)).toEqual([...first, ["a.json", 1, 1, "2 more changes"]])
+  expect(steps(scriptCalls(over).at(-1)!)[0]!.diff!.patch).toContain("-v1\n+v3\n same\n")
+  expect(editedTotal(scriptCalls(over))).toMatchObject({ files: 2 })
+})
+
+test("changes to one file join into a patch, and those in different places stay apart", () => {
+  const patch = (at: number, from: string, to: string) => `--- a\n+++ a\n@@ -${at},1 +${at},1 @@\n-${from}\n+${to}\n`
+  expect(joinPatches([patch(1, "one", "two"), patch(9, "x", "y"), patch(1, "two", "three")])).toBe(
+    "--- a\n+++ a\n@@ -1,1 +1,1 @@\n-one\n+three\n@@ -9,1 +9,1 @@\n-x\n+y\n",
+  )
+  // Back to what it was.
+  expect(joinPatches([patch(1, "one", "two"), patch(1, "two", "one")])).toBe("")
 })

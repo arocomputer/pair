@@ -69,6 +69,8 @@ export class Transcript {
       quiet?: () => boolean
       mono: () => boolean
       markdown?: ScrollbackOptions["markdown"]
+      /** Images are drawn, not only named. */
+      imagePreview?: boolean
     },
   ) {
     const [items, setItems] = createSignal<Item[]>([])
@@ -82,6 +84,8 @@ export class Transcript {
   }
 
   public append(commit: StreamCommit): void {
+    // Its message has said all there is to show.
+    if (commit.mentioned && !this.options.imagePreview) return
     const same = sameEntryGroup(this.tail, commit)
     if (!same || commit.image) this.finish()
     this.tail = commit

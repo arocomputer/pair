@@ -194,6 +194,16 @@ test("an image draws below its caption, and one that cannot be decoded says so",
   }
 })
 
+test("a sent image that its message names has no row of its own, unless it is drawn", () => {
+  const commits: StreamCommit[] = [user("look at [Image 1]"), { ...user("[Image 1]"), image: "data:", mentioned: true }]
+  const shown = (imagePreview: boolean) => {
+    const chat = createRoot(() => new Transcript({ shellOutput: () => false, mono: () => false, imagePreview }))
+    for (const commit of commits) chat.append(commit)
+    return chat.items().length
+  }
+  expect(shown(false)).toBe(1)
+  expect(shown(true)).toBe(2)
+})
 test("the chat prints as plain text with the blank rows the screen shows", () => {
   const chat = transcript()
   chat.append(user("why is it slow", "msg_1"))

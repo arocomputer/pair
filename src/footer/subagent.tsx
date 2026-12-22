@@ -70,7 +70,7 @@ export function SubagentView(props: {
   const theme = createMemo(() => props.theme())
   const footer = createMemo(() => theme().footer)
   const tab = createMemo(() => props.tab())
-  const commits = createMemo(() => props.detail()?.commits ?? [])
+  const commits = createMemo(() => (props.detail()?.commits ?? []).filter((commit) => !commit.mentioned))
   const scrollbar = createMemo(() => ({
     trackOptions: {
       backgroundColor: footer().surface,

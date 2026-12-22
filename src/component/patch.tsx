@@ -86,7 +86,10 @@ export function PatchDiff(props: Props) {
               </Show>
               <diff
                 {...diffProps}
-                ref={(node: DiffRenderable) => register(index(), node)}
+                ref={(node: DiffRenderable) => {
+                  register(index(), node)
+                  onHighlight(node, sideHighlights(hunk.patch))
+                }}
                 diff={hunk.patch}
                 minHeight={hunk.rows}
                 lineNumberBg={local.lineNumberBg}
@@ -183,11 +186,7 @@ function VirtualAddedPatch(props: {
               {...props.diffProps}
               ref={(node: DiffRenderable) => {
                 props.register(index(), node)
-                // DiffRenderable creates its CodeRenderable after ref runs; setting onHighlight re-highlights.
-                queueMicrotask(() => {
-                  const code = findCode(node)
-                  if (code) code.onHighlight = chunkHighlights(index())
-                })
+                onHighlight(node, chunkHighlights(index()))
               }}
               diff={chunk.patch}
               wrapMode="none"
@@ -202,6 +201,14 @@ function VirtualAddedPatch(props: {
   )
 }
 
+function onHighlight(node: DiffRenderable, callback: OnHighlightCallback) {
+  // DiffRenderable creates its CodeRenderable after ref runs; setting onHighlight re-highlights.
+  queueMicrotask(() => {
+    const code = findCode(node)
+    if (code) code.onHighlight = callback
+  })
+}
+
 function findCode(node: Renderable): CodeRenderable | undefined {
   if (node instanceof CodeRenderable) return node
   return node.getChildren().reduce<CodeRenderable | undefined>((found, child) => found ?? findCode(child), undefined)
@@ -209,4 +216,49 @@ function findCode(node: Renderable): CodeRenderable | undefined {
 
 function lineCount(chunks: readonly AddedPatchChunk[]) {
   return chunks.reduce((count, chunk) => count + chunk.rows, 0)
+}
+
+/**
+ * Highlights the old and the new side of a hunk each on its own. OpenTUI highlights the rows as one text, where a quote
+ * or code block that one side opens would colour the other side's rows too.
+ */
+function sideHighlights(patch: string): OnHighlightCallback {
+  return async (_, { content, filetype }) => {
+    const rows = patch
+      .slice(patch.search(/^@@/m))
+      .replace(/\n$/, "")
+      .split("\n")
+      .slice(1)
+      .filter((row) => !row.startsWith("\\"))
+    // One side has all rows, so they are one text.
+    if (!rows.some((row) => row.startsWith("+")) || !rows.some((row) => row.startsWith("-"))) return
+    if (rows.map((row) => row.slice(1)).join("\n") !== content) return
+    const side = async (other: string, owns: (row: string) => boolean) => {
+      let [from, to] = [0, 0]
+      const lines: Array<{ from: number; to: number; size: number; own: boolean }> = []
+      for (const row of rows) {
+        const size = row.slice(1).length
+        if (!row.startsWith(other)) {
+          lines.push({ from, to, size, own: owns(row) })
+          from += size + 1
+        }
+        to += size + 1
+      }
+      const text = lines.map((line) => content.slice(line.to, line.to + line.size)).join("\n")
+      const result = await getTreeSitterClient().highlightOnce(text, filetype)
+      const own = lines.filter((line) => line.own)
+      return (result.highlights ?? []).flatMap(([start, end, ...rest]) =>
+        own.flatMap((line): SimpleHighlight[] => {
+          const [first, last] = [Math.max(start, line.from), Math.min(end, line.from + line.size)]
+          return first < last ? [[first - line.from + line.to, last - line.from + line.to, ...rest]] : []
+        }),
+      )
+    }
+    return (
+      Promise.all([side("-", () => true), side("+", (row) => row.startsWith("-"))])
+        .then((sides) => sides.flat())
+        // Rejects when the renderer tears down the client mid-parse.
+        .catch(() => undefined)
+    )
+  }
 }

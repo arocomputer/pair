@@ -326,7 +326,8 @@ describe("V2 mini transport", () => {
       {
         kind: "user",
         source: "system",
-        text: "remote.png",
+        text: image.mention.text,
+        mentioned: true,
         image: "data:image/png;base64,c2VydmVy",
         messageID: pending.id,
         partID: "image:0",
@@ -335,7 +336,8 @@ describe("V2 mini transport", () => {
       {
         kind: "user",
         source: "system",
-        text: image.name,
+        text: image.mention.text,
+        mentioned: true,
         image: "data:image/png;base64,cG5n",
         messageID: pending.id,
         partID: "image:1",
