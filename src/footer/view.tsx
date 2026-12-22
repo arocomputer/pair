@@ -24,7 +24,7 @@ import { MENU_ROWS, Menu } from "./menu"
 import { SubagentView } from "./subagent"
 import { FindBar } from "./find"
 import { OutputView } from "./output"
-import { PromptBody, createPromptState } from "./prompt"
+import { PromptBody, createPromptState, type PromptCommand } from "./prompt"
 import { promptAppend } from "../chat/prompt"
 import { PermissionBody } from "./permission"
 import { FormBody } from "./form"
@@ -42,6 +42,7 @@ import { Keymap } from "../context/keymap"
 import type { ClipboardService } from "../context/clipboard"
 import { modelInfo } from "../chat/variant"
 import { monoShortcut } from "../chat/mono"
+import type { PreferredModel } from "../base/preference"
 import { stringWidth } from "../base/width"
 import { formatContextUsage } from "../base/session"
 import { errorMessage } from "../base/error"
@@ -66,6 +67,7 @@ import type {
   Prompt,
   Provider,
   Reference,
+  Release,
   MiniConfig,
   StreamCommit,
 } from "../chat/types"
@@ -137,6 +139,8 @@ type FooterLayoutProps = {
   onCopy?: (target: CopyTarget) => void
   onQueuedPromptAction?: (action: QueuedPromptAction, inboxID: string) => Promise<void>
   onEditorOpen: (input: { value: string }) => Promise<string | undefined>
+  /** What the prompt starts with: the draft of the Pair that restarted. */
+  draft?: Prompt
   onInputClear: () => void
   onExitRequest?: () => boolean
   onRequestExit?: (fn: (() => boolean) | undefined) => void
@@ -144,6 +148,11 @@ type FooterLayoutProps = {
   onAgentSelect: (agent: string) => void
   onModelSelect: (model: NonNullable<Launch["model"]>) => void
   onVariantSelect: (variant: string | undefined) => void
+  favorites?: Accessor<PreferredModel[]>
+  /** The model menu opens. */
+  onModelMenu?: () => void
+  /** Makes a model a favorite, or no longer one. */
+  onFavorite?: (model: PreferredModel) => void
   /** The chat on a screen of Pair's own. Otherwise only the footer is drawn, and `printing` is the reply being written. */
   fullscreen: boolean
   printing?: Accessor<Live | undefined>
@@ -157,6 +166,14 @@ type FooterLayoutProps = {
   onSettingChange: (change: SettingChange) => void | Promise<void>
   onSubagentSelect?: (sessionID: string | undefined) => void
   onSubagentInterrupt?: (sessionID: string) => void
+}
+
+/** What the notice says after `/update`: the programs with a newer version, or that a restart is all that's left. */
+function updateText(releases: Release[]) {
+  const waiting = releases.filter((release) => !release.installed)
+  if (!waiting.length) return releases.length ? "to restart" : undefined
+  if (waiting.length > 1) return waiting.map((release) => release.program).join(" and ")
+  return `${waiting[0]!.program} ${waiting[0]!.to}`
 }
 
 export function FooterLayout(props: FooterLayoutProps) {
@@ -252,7 +269,6 @@ export function FooterLayout(props: FooterLayoutProps) {
   const queuedShortcut = () => shortcut("session.queued_prompts")
   const subagentInterruptShortcut = () => shortcut("composer.subagent.interrupt")
   const interrupt = () => shortcut("session.interrupt")
-  const variantCycle = () => monoShortcut(shortcuts.all("variant.cycle") ?? "", props.mono)
   const clearShortcut = () => shortcut("prompt.clear")
   const busy = createMemo(() => props.state().phase === "running")
   const started = createMemo(() => (busy() ? performance.now() : undefined))
@@ -335,6 +351,7 @@ export function FooterLayout(props: FooterLayoutProps) {
   }
 
   const openModel = () => {
+    props.onModelMenu?.()
     openRoute({ type: "model" })
   }
 
@@ -354,6 +371,18 @@ export function FooterLayout(props: FooterLayoutProps) {
     if (!props.update) return
     void props.update.open()
     openRoute({ type: "update" })
+  }
+
+  const showStatus = () => props.onStatus(footerStatus())
+
+  const commands: Record<PromptCommand, () => void> = {
+    agents: openAgent,
+    copy: () => props.onCopy?.("reply"),
+    models: openModel,
+    settings: openSettings,
+    status: showStatus,
+    thinking: openVariant,
+    update: openUpdate,
   }
 
   const openSubagentMenu = () => {
@@ -443,12 +472,17 @@ export function FooterLayout(props: FooterLayoutProps) {
     onInputClear: props.onInputClear,
     onExitRequest: props.onExitRequest,
     onExit: props.onExit,
-    onSettings: openSettings,
-    onUpdate: openUpdate,
-    onCopy: () => props.onCopy?.("reply"),
+    onCommand: (name) => commands[name](),
     onRows: setPromptRows,
     onStatus: props.onStatus,
   })
+  if (props.draft) composer.replacePrompt(props.draft)
+  /** Starts a new session and keeps what was being typed for it. */
+  const newSession = () => {
+    const draft = composer.current()
+    composer.submitText("/new")
+    composer.replacePrompt(draft)
+  }
   const shell = createMemo(() => prompt() && composer.shell())
   const menu = createMemo(() => prompt() && composer.visible())
   const stateStatus = createMemo(() => props.state().status.trim())
@@ -529,12 +563,9 @@ export function FooterLayout(props: FooterLayoutProps) {
     }
   })
   const updateHint = createMemo(() => {
-    const notice = props.update?.notice()
-    if (!notice) return
-    return {
-      key: "/update",
-      label: `${notice.type === "installed" ? "restart to use" : "to install"} v${notice.version}`,
-    }
+    if (!prompt() || takeover() || shell()) return
+    const text = updateText(props.update?.notice() ?? [])
+    return text ? { text, columns: stringWidth(`/update ${text}`) } : undefined
   })
   const statuslineLayout = createMemo(() => {
     const info = modelStatus()
@@ -562,7 +593,8 @@ export function FooterLayout(props: FooterLayoutProps) {
       cost: footerDetails() ? cost() : undefined,
       provider: info?.provider,
       menu: commandHint(),
-      update: footerDetails() && prompt() && !shell() ? updateHint() : undefined,
+      // Two columns keep it apart from the left side.
+      right: updateHint() && updateHint()!.columns + 2,
       spinner: busy() ? (props.mono ? "*" : "\u25aa") : undefined,
     })
   })
@@ -592,6 +624,9 @@ export function FooterLayout(props: FooterLayoutProps) {
       still={props.mono ? "*" : undefined}
       age={performance.now() - (started() ?? performance.now())}
     />
+  )
+  const statusTextWidth = createMemo(() =>
+    Math.max(1, statusWidth() - (statuslineLayout().right ? updateHint()!.columns + 2 : 0)),
   )
   const statusRows = createMemo(() => {
     const text = statusSections()
@@ -656,6 +691,36 @@ export function FooterLayout(props: FooterLayoutProps) {
         title: "Cycle model variant",
         group: "Model",
         run: props.onCycle,
+      },
+      {
+        id: "model.list",
+        title: "Switch model",
+        group: "Agent",
+        run: openModel,
+      },
+      {
+        id: "agent.list",
+        title: "Switch agent",
+        group: "Agent",
+        run: openAgent,
+      },
+      {
+        id: "variant.list",
+        title: "Switch model variant",
+        group: "Agent",
+        run: openVariant,
+      },
+      {
+        id: "session.new",
+        title: "New session",
+        group: "Session",
+        run: newSession,
+      },
+      {
+        id: "opencode.status",
+        title: "Show status",
+        group: "Session",
+        run: showStatus,
       },
       {
         id: "messages.copy",
@@ -1071,7 +1136,6 @@ export function FooterLayout(props: FooterLayoutProps) {
                               subagents={tabs}
                               queued={queuedPrompts}
                               variants={props.variants}
-                              variantCycle={variantCycle()}
                               onClose={closePanel}
                               onAgent={openAgent}
                               onModel={openModel}
@@ -1088,12 +1152,8 @@ export function FooterLayout(props: FooterLayoutProps) {
                                 props.onCopy?.(target)
                                 closePanel()
                               }}
-                              onVariantCycle={() => {
-                                props.onCycle()
-                                closePanel()
-                              }}
                               onStatus={() => {
-                                props.onStatus(footerStatus())
+                                showStatus()
                                 closePanel()
                               }}
                               onCommand={(name) => {
@@ -1101,7 +1161,7 @@ export function FooterLayout(props: FooterLayoutProps) {
                                 closePanel()
                               }}
                               onNew={() => {
-                                composer.submitText("/new")
+                                newSession()
                                 closePanel()
                               }}
                               onClear={() => {
@@ -1131,6 +1191,8 @@ export function FooterLayout(props: FooterLayoutProps) {
                               theme={theme}
                               providers={props.providers}
                               current={props.currentModel}
+                              favorites={props.favorites}
+                              onFavorite={props.onFavorite}
                               onClose={closePanel}
                               onSelect={(model) => {
                                 props.onModelSelect(model)
@@ -1160,7 +1222,6 @@ export function FooterLayout(props: FooterLayoutProps) {
                               onClose={closePanel}
                               onChange={props.onSettingChange}
                               mono={props.mono}
-                              animations={props.miniConfig.animations}
                             />
                           </Match>
                           <Match when={updating()}>
@@ -1168,7 +1229,8 @@ export function FooterLayout(props: FooterLayoutProps) {
                               theme={theme}
                               update={props.update!}
                               onClose={closePanel}
-                              onExit={props.onExit}
+                              busy={() => busy() || tabs().some((tab) => tab.status === "running")}
+                              draft={composer.current}
                               onRows={setSubagentMenuRows}
                               mono={props.mono}
                               animations={props.miniConfig.animations}
@@ -1247,7 +1309,13 @@ export function FooterLayout(props: FooterLayoutProps) {
                     </box>
                   </Show>
                   <Show when={statusSections().length > 0}>
-                    <text fg={statusColor()} wrapMode="word" width={statusWidth()} flexShrink={0} height={statusRows()}>
+                    <text
+                      fg={statusColor()}
+                      wrapMode="word"
+                      width={statusTextWidth()}
+                      flexShrink={0}
+                      height={statusRows()}
+                    >
                       <For each={statusSections()}>
                         {(section, index) => (
                           <>
@@ -1261,6 +1329,14 @@ export function FooterLayout(props: FooterLayoutProps) {
                         )}
                       </For>
                     </text>
+                  </Show>
+                  {/* From the home screen of OpenCode, `packages/tui/src/routes/home.tsx`. */}
+                  <Show when={statuslineLayout().right && updateHint()}>
+                    {(hint) => (
+                      <text fg={theme().muted} wrapMode="none" flexShrink={0} marginLeft="auto" onMouseUp={openUpdate}>
+                        <span style={{ fg: theme().link }}>/update</span> {hint().text}
+                      </text>
+                    )}
                   </Show>
                 </box>
               </Show>

@@ -17,7 +17,7 @@ import type { Todo } from "../base/todo"
 import type { CliRenderer, ColorInput } from "@opentui/core"
 import type { SessionInbox } from "@opencode/schema/session-inbox"
 
-type PromptModel = { providerID: string; modelID: string }
+export type PromptModel = { providerID: string; modelID: string }
 
 export type PromptPart =
   | {
@@ -144,6 +144,8 @@ export type Host = {
   preferences: {
     resolveVariant(model: Launch["model"]): Promise<string | undefined>
     saveVariant(model: Launch["model"], variant: string | undefined): Promise<void>
+    favorites(): Promise<PromptModel[]>
+    setFavorite(model: PromptModel, enabled: boolean): Promise<void>
   }
 }
 
@@ -169,21 +171,27 @@ export type FooterState = {
 // A partial update to FooterState. The footer merges this onto the current state.
 export type FooterPatch = Partial<FooterState>
 
-/** Finds and installs updates to OpenCode. */
+/** A newer version of one of the two programs. An `installed` one only needs a restart. */
+export type Release = { program: "Pair" | "OpenCode"; from: string; to: string; installed: boolean }
+
+/** Finds and installs updates to Pair and OpenCode. */
 export type Updater = {
-  /** What is newer than the server's version: a release to install, or one that is installed and needs a restart. */
-  check(server: string): Promise<UpdateNotice | undefined>
-  /** The same, unless update checks are turned off or that version was skipped. */
-  notice(server: string): Promise<UpdateNotice | undefined>
-  /** Leaves this version out of later notices. */
-  skip(version: string): Promise<void>
-  /** Installs the newest version and returns the one now installed. */
-  install(): Promise<string | undefined>
-  /** Restarts the server on the installed version. Left out when the server can't be restarted under Pair. */
+  /** The server is someone else's, so only Pair can be updated from here. */
+  remote: boolean
+  /** What is newer than this Pair and the server, given the version the server runs. */
+  check(server: string): Promise<Release[]>
+  /** The same, without skipped versions, and nothing when update checks are turned off. */
+  notice(server: string): Promise<Release[]>
+  /** Leaves these versions out of later notices. */
+  skip(releases: Release[]): Promise<void>
+  /** Installs a release and returns the version now installed. */
+  install(release: Release): Promise<string | undefined>
+  /** Restarts the server on the installed version. Left out when the server ends with Pair, which then restarts. */
   restart?(onStart: () => void): Promise<void>
 }
 
-export type UpdateNotice = { type: "available" | "installed"; version: string }
+/** What a Pair that restarts itself opens again. */
+export type Restart = Pick<Launch, "model" | "variant" | "agent"> & { sessionID?: string; draft?: Prompt }
 
 export type TurnSummary = {
   agent: string
@@ -314,6 +322,8 @@ export type FooterSubagentState = {
 // transport both emit these to update footer state without reaching into
 // internal signals directly.
 export type FooterEvent =
+  // The chat a restarted Pair took over is loaded. The terminal has it already.
+  | { type: "restored" }
   | {
       type: "history"
       history: Prompt[]
@@ -418,10 +428,13 @@ export type Settings = {
 
 export type Verbosity = "quiet" | "default" | "everything"
 
+type PanelSetting = Exclude<keyof Settings, "splash" | "mono" | "work_spinner">
+
+/** A change made in the settings panel. The settings it leaves out are set in `cli.json`. */
 export type SettingChange =
   | {
-      [Key in keyof Settings]: { key: Key; value: Settings[Key] }
-    }[keyof Settings]
+      [Key in PanelSetting]: { key: Key; value: Settings[Key] }
+    }[PanelSetting]
   | { key: "verbosity"; value: Verbosity }
 
 // Lifecycle phase of a scrollback entry. "start" opens the entry, "progress"

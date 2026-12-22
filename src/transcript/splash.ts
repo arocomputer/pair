@@ -2,7 +2,7 @@
 import { parseColor, type ColorInput } from "@opentui/core"
 import { Locale } from "../base/locale"
 import { stringWidth } from "../base/width"
-import { small } from "../base/logo"
+import { mark } from "../base/logo"
 import { monoTruncate } from "../chat/mono"
 import type { SplashTheme } from "../chat/theme"
 
@@ -122,15 +122,16 @@ function logo(row: string, color: ColorInput, shadow: ColorInput, mono?: boolean
 export function exitText(input: SplashWriterInput): string {
   const meta = splashMeta(input)
   const theme = input.theme
-  const mark = input.mono ? ["[P]", "   "] : small
+  const logoRows = input.mono ? ["[O]", "   "] : mark
   const session =
     input.showSession === false
       ? ""
       : paint("Session  ", theme.left, input) + paint(meta.title, theme.right, { ...input, bold: true })
   const command =
     paint("Continue ", theme.left, input) + paint(`pair -s ${meta.session_id}`, theme.right, { ...input, bold: true })
-  const rows = [session, command].map(
-    (text, index) => `${logo(mark[index] ?? "", theme.left, theme.leftShadow, input.mono)}  ${text}`,
+  const text = [session, command]
+  const rows = logoRows.map((row, index) =>
+    [logo(row, theme.left, theme.leftShadow, input.mono), text[index]].filter(Boolean).join("  "),
   )
   return `\n${rows.join("\n")}\n`
 }
@@ -154,9 +155,9 @@ export function entrySplashLayout(input: { width: number; version: string; detai
     .map((_, index) => ellipsis + slash + segments.slice(index + 1).join(slash))
     .reverse()
     .filter((path) => stringWidth(path) < stringWidth(detail))
-  let layout = { label: Locale.takeWidth("pair", input.width), version: "", path: "", metadata: "" }
+  let layout = { label: Locale.takeWidth("oc mini", input.width), version: "", path: "", metadata: "" }
   const stages = [
-    { label: `${input.mono ? "[P]" : "▪"} pair` },
+    { label: `${input.mono ? "[O]" : "▪"} oc mini` },
     ...(leaf ? [{ path: leaf }] : []),
     ...(input.version ? [{ version: input.version }] : []),
     ...paths.concat(detail ? [detail] : []).map((path) => ({ path })),

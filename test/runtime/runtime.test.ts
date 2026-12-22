@@ -36,6 +36,8 @@ function host(): Host {
     preferences: {
       resolveVariant: async () => undefined,
       saveVariant: async () => {},
+      favorites: async () => [],
+      setFavorite: async () => {},
     },
   }
 }
@@ -161,6 +163,61 @@ describe("run interactive runtime", () => {
     expect(turnAgent).toBe("review")
     expect(turnModel).toEqual({ providerID: "test", modelID: "resolved" })
     await task
+  })
+
+  test("looks for updates again when the server comes back", async () => {
+    const api = footer()
+    const client = (version: string) => {
+      const sdk = OpenCode.make({ baseUrl: "https://opencode.test" })
+      stubCatalogLists(sdk, { providers: [], models: [] })
+      spyOn(sdk.server, "info").mockImplementation(() => ok({ version }) as never)
+      return sdk
+    }
+    const seen: string[] = []
+    let update: LifecycleInput["update"]
+    await startMini(
+      {
+        host: host(),
+        sdk: client("2.6.5"),
+        directory: "/tmp",
+        target: async () => ({
+          sessionID: "ses_root",
+          location: { directory: "/tmp", project: { id: "pro-1", directory: "/tmp", canonical: "/tmp" } },
+          model: { providerID: "test", modelID: "model" },
+          variant: undefined,
+        }),
+        agent: "build",
+        model: undefined,
+        variant: undefined,
+        updater: {
+          remote: false,
+          check: async () => [],
+          notice: async (server) => {
+            seen.push(server)
+            return server === "2.6.5" ? [{ program: "OpenCode", from: server, to: "2.6.6", installed: false }] : []
+          },
+          skip: async () => {},
+          install: async () => undefined,
+        },
+      },
+      {
+        createLifecycle: async (input) => {
+          update = input.update
+          return { footer: api, setTitle() {}, clearChat: async () => {}, close: async () => {} }
+        },
+        streamTransport: Promise.resolve({
+          createTransport: async (input) => {
+            while (!update!.notice().length) await Bun.sleep(1)
+            input.onClient?.(client("2.6.6"))
+            while (update!.notice().length) await Bun.sleep(1)
+            api.close()
+            throw new Error("closed")
+          },
+          formatUnknownError: String,
+        }),
+      },
+    )
+    expect(seen).toEqual(["2.6.5", "2.6.6"])
   })
 
   test("routes form responses to their owners with global location and local settlement", async () => {

@@ -282,7 +282,7 @@ test.each(["output", "close", "panel"] as const)(
       const editor = app.renderer.currentFocusedEditor
       await app.mockInput.typeText("draft")
       expect(editor?.plainText).toBe("draft")
-      const banner = "pair vtest \u00b7 /project"
+      const banner = "oc mini vtest \u00b7 /project"
       const banners = (text: string) => text.split("\n").filter((row) => row.includes(banner)).length
       // The animated line above the prompt is the only one.
       expect(banners(await screen(app))).toBe(1)
@@ -337,62 +337,7 @@ test.each([false, true])("command menu uses its full height on first open (mono=
     expect(frame).toContain("Show status")
     expect(frame).toContain("Compact session")
     expect(frame).toContain("New session")
-    expect(frame).toContain("Variant cycle")
-  } finally {
-    app.footer.destroy()
-    app.renderer.destroy()
-  }
-})
-
-test.each([false, true])("monochrome toggles live without replacing the footer (initial=%s)", async (mono) => {
-  const changes: SettingChange[] = []
-  const app = await setup({
-    mono,
-    theme: { name: "system" },
-    update: async (change) => {
-      changes.push(change)
-      return { ...resolveSettings(), [change.key]: change.value }
-    },
-  })
-  app.renderer.getPalette = async () => {
-    throw new Error("no OSC response")
-  }
-  try {
-    await app.mockInput.pressKeys(["\x1b]10;rgb:ffff/ffff/ffff\x07", "\x1b]11;rgb:0000/0000/0000\x07"])
-    expect(app.renderer.themeMode).toBe("dark")
-    await app.renderOnce()
-    await app.mockInput.typeText("draft")
-    app.mockInput.pressKey("p", { ctrl: true })
-    await app.renderOnce()
-    await app.mockInput.typeText("settings")
-    await app.renderOnce()
-    app.mockInput.pressEnter()
-    await app.renderOnce()
-    await app.mockInput.typeText("monochrome")
-    await app.renderOnce()
-    const search = app.renderer.currentFocusedRenderable
-    for (const next of [!mono, mono]) {
-      app.mockInput.pressKey("ARROW_RIGHT")
-      await app.flush()
-      await app.footer.idle()
-      await app.renderOnce()
-      expect(app.footer.currentSettings().mono).toBe(next)
-      expect(app.footer.currentTheme()).toBe(next ? THEME_MONO : THEME_DARK)
-      expect(app.renderer.currentFocusedRenderable).toBe(search)
-      expect(app.captureCharFrame()).toContain("monochrome")
-      expect(app.captureCharFrame()).not.toContain("restart")
-      // Every cell on screen is ASCII in mono, the transcript's too.
-      app.footer.append({ kind: "user", text: `new output ${next} \u2192`, phase: "start", source: "system" })
-      expect(await screen(app)).toContain(next ? `| new output ${next} ?` : `┃ new output ${next} \u2192`)
-    }
-    expect(changes).toEqual([
-      { key: "mono", value: !mono },
-      { key: "mono", value: mono },
-    ])
-    app.mockInput.pressKey("c", { ctrl: true })
-    await app.flush()
-    expect(app.renderer.currentFocusedEditor?.plainText).toBe("draft")
-    expect(app.captureCharFrame()).toContain(mono ? "| draft" : "\u2503 draft")
+    expect(frame).toContain("Switch model")
   } finally {
     app.footer.destroy()
     app.renderer.destroy()

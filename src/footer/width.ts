@@ -15,7 +15,6 @@ export type StatuslineGroup = {
     | "escape"
     | "queued"
     | "subagents"
-    | "update"
     | "agent"
     | "model"
     | "context"
@@ -37,9 +36,12 @@ export function statusline(input: {
   cost?: string
   provider?: string
   menu?: FooterAction
-  update?: FooterAction
+  /** Columns of the text at the right end, such as an update, with the gap before it. */
+  right?: number
   spinner?: string
 }) {
+  let width = input.width
+  let right = false
   const group = (
     id: StatuslineGroup["id"],
     text: string,
@@ -77,12 +79,13 @@ export function statusline(input: {
       "provider",
       "cost",
       "menu",
-      "update",
     ]
     const groups = order.flatMap((id) => selected.get(id) ?? [])
     const separator = input.mono ? " - " : " \u00b7 "
     return {
       groups,
+      /** Whether the text at the right end fits. */
+      right,
       text: groups
         .map(
           (item, index) =>
@@ -105,18 +108,21 @@ export function statusline(input: {
     ...(input.context ? [group("context", input.context.compact)] : []),
     ...(input.model ? [identity(24)] : []),
     ...(input.context ? [group("context", input.context.full)] : []),
+    ...(input.right ? ["right" as const] : []),
     ...(input.cost ? [group("cost", input.cost)] : []),
     ...(input.provider ? [group("provider", input.provider)] : []),
     ...(input.menu ? [action("menu", input.menu)] : []),
-    ...(input.update ? [action("update", input.update)] : []),
     ...(input.model ? [identity(Infinity)] : []),
     ...input.work.filter((item) => item.expanded).map((item) => action(item.id, item, true)),
     ...(input.status?.expanded ? [group("status", input.status.expanded, "status")] : []),
   ]
   for (const stage of stages) {
-    selected.set(stage.id, stage)
+    if (stage === "right") {
+      width -= input.right!
+      right = true
+    } else selected.set(stage.id, stage)
     const next = place()
-    if (stringWidth(next.text) > input.width || next.text.includes("\n")) break
+    if (stringWidth(next.text) > width || next.text.includes("\n")) break
     layout = next
   }
   return layout

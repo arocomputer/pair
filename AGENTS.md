@@ -36,8 +36,8 @@ A terminal interface for OpenCode. It is a client: models, tools and sessions be
 - Name things for what they are, without the program's name: `Prompt`, not `MiniPrompt`. Let the file say the rest.
 - Keep names that are OpenCode's contract: `cli.json` settings, key binding ids, API fields.
 - Open each file with a comment on what it's for, in plain words. Comment a function when its name doesn't say it all.
-- Pair is built on OpenCode and says so: updating, installing and the server are OpenCode's. The program itself is Pair:
-  the command, the terminal title, `/exit`, the reject box and the mark in `src/base/logo.ts`.
+- On screen Pair is OpenCode's Mini: its name, mark (`src/base/logo.ts`), terminal title and wording. Say "Pair" only
+  where the two must be told apart: the `pair` command, its help and errors, and which of them has an update.
 
 ## Design
 

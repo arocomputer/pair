@@ -6,10 +6,8 @@ import { useTerminalDimensions } from "../base/dimensions"
 import fuzzysort from "fuzzysort"
 import { createEffect, createMemo, createSignal, type Accessor } from "solid-js"
 import { Keymap } from "../context/keymap"
-import { Config } from "../config/settings"
-import { Spinner } from "../component/spinner"
-import { SEED_MONO, WORK_SPINNERS } from "../ui/motion"
 import { COMPACT_WIDTH, Menu, createMenuState, menuText, type MenuItem } from "./menu"
+import { preferenceKey, type PreferredModel } from "../base/preference"
 import { stringWidth } from "../base/width"
 import { monoShortcut } from "../chat/mono"
 import type { CopyTarget } from "../chat/copy"
@@ -38,7 +36,6 @@ type CommandEntry =
   | (PanelEntry & { action: "queued" })
   | (PanelEntry & { action: "subagent" })
   | (PanelEntry & { action: "status" })
-  | (PanelEntry & { action: "variant.cycle" })
   | (PanelEntry & { action: "variant.list" })
   | (PanelEntry & { action: "settings" })
   | (PanelEntry & { action: "update" })
@@ -52,6 +49,7 @@ type ModelEntry = PanelEntry & {
   modelID: string
   providerName: string
   current: boolean
+  favorite: boolean
 }
 
 type AgentEntry = PanelEntry & {
@@ -74,7 +72,7 @@ type SubagentEntry = PanelEntry & {
 }
 
 type SettingEntry = PanelEntry & {
-  key: keyof Settings | "verbosity"
+  key: SettingChange["key"]
 }
 
 const PANEL_PAD = 2
@@ -144,6 +142,8 @@ function createSearch<T extends PanelEntry>(input: {
   onClose: () => void
   onSelect: (item: T) => void
   isCurrent?: (item: T) => boolean
+  /** What a search lists before the rest. */
+  isFirst?: (item: T) => boolean
   closeOnFirstUp?: boolean
   onKey?: (event: KeyEvent, item: T | undefined) => boolean
   onRows?: (rows: number) => void
@@ -157,7 +157,11 @@ function createSearch<T extends PanelEntry>(input: {
   })
   let field: InputRenderable | undefined
   const [query, setQuery] = createSignal("")
-  const items = createMemo<T[]>(() => match(query(), input.entries()))
+  const items = createMemo<T[]>(() => {
+    const found = match(query(), input.entries())
+    const first = input.isFirst
+    return first ? found.toSorted((a, b) => Number(first(b)) - Number(first(a))) : found
+  })
   const menu = createMenuState({ count: () => items().length, limit: () => layout().limit })
   const selected = () => items()[menu.selected()]
 
@@ -392,7 +396,6 @@ export function CommandMenu(props: {
   subagents: Accessor<FooterSubagentTab[]>
   queued: Accessor<QueuedPrompt[]>
   variants: Accessor<string[]>
-  variantCycle: string
   onClose: () => void
   onAgent: () => void
   onModel: () => void
@@ -400,7 +403,6 @@ export function CommandMenu(props: {
   onSubagent: () => void
   onQueued: () => void
   onVariant: () => void
-  onVariantCycle: () => void
   onStatus: () => void
   onSettings: () => void
   onUpdate: () => void
@@ -426,7 +428,8 @@ export function CommandMenu(props: {
         action: "status",
         category: "Session",
         display: "Show status",
-        keywords: "status activity model context usage footer",
+        footer: "/status",
+        keywords: "/status activity model context usage footer",
       },
       ...(props.subagents().length > 0
         ? [
@@ -465,11 +468,15 @@ export function CommandMenu(props: {
         action: "agent",
         category: "Agent",
         display: "Switch agent",
+        footer: "/agents",
+        keywords: "/agents agent",
       },
       {
         action: "model",
         category: "Agent",
         display: "Switch model",
+        footer: "/models",
+        keywords: "/models model",
       },
       ...(props.queued().length > 0
         ? [
@@ -485,20 +492,14 @@ export function CommandMenu(props: {
             },
           ]
         : []),
-      {
-        action: "variant.cycle",
-        category: "Agent",
-        display: "Variant cycle",
-        footer: props.variantCycle,
-        keywords: "variant cycle",
-      },
       ...(props.variants().length > 0
         ? [
             {
               action: "variant.list" as const,
               category: "Agent",
               display: "Switch model variant",
-              keywords: `variant variants ${props.variants().join(" ")}`,
+              footer: "/thinking",
+              keywords: `/thinking variant variants ${props.variants().join(" ")}`,
             },
           ]
         : []),
@@ -575,11 +576,6 @@ export function CommandMenu(props: {
 
     if (item.action === "queued") {
       props.onQueued()
-      return
-    }
-
-    if (item.action === "variant.cycle") {
-      props.onVariantCycle()
       return
     }
 
@@ -739,7 +735,6 @@ export function SettingsMenu(props: {
   onClose: () => void
   onChange: (change: SettingChange) => void | Promise<void>
   mono?: boolean
-  animations?: boolean
 }) {
   const [saving, setSaving] = createSignal<SettingEntry["key"]>()
   const fullscreen = () =>
@@ -796,42 +791,6 @@ export function SettingsMenu(props: {
     },
     {
       category: "Terminal",
-      display: "Splash",
-      footer: saving() === "splash" ? "saving" : props.settings().splash,
-      footerTone: saving() === "splash" ? "running" : "selection",
-      keywords: `splash entry exit banner ${props.settings().splash}`,
-      key: "splash",
-    },
-    {
-      category: "Terminal",
-      display: "Monochrome UI",
-      footer: saving() === "mono" ? "saving" : props.settings().mono ? "on" : "off",
-      footerTone: saving() === "mono" ? "running" : "selection",
-      keywords: `mono monochrome ascii legacy compat terminal ${props.settings().mono ? "on" : "off"}`,
-      key: "mono",
-    },
-    {
-      category: "Terminal",
-      display: "Work spinner",
-      icon: (color) => (
-        <Spinner
-          animation={props.mono ? SEED_MONO : WORK_SPINNERS[props.settings().work_spinner]}
-          color={color}
-          animations={props.animations}
-          glow={!props.mono}
-          still={props.mono ? "*" : undefined}
-        />
-      ),
-      footer:
-        saving() === "work_spinner"
-          ? "saving"
-          : props.settings().work_spinner.replace("block-", "").replaceAll("-", " "),
-      footerTone: saving() === "work_spinner" ? "running" : "selection",
-      keywords: `work spinner animation ${props.settings().work_spinner}`,
-      key: "work_spinner",
-    },
-    {
-      category: "Terminal",
       display: "Full screen",
       footer: saving() === "fullscreen" ? "saving" : fullscreen(),
       footerTone: saving() === "fullscreen" ? "running" : "selection",
@@ -841,21 +800,12 @@ export function SettingsMenu(props: {
   ])
   const change = (item: SettingEntry, direction = 1) => {
     if (saving()) return
-    const spinners = Config.WorkSpinner.literals
     const next: SettingChange | undefined =
       item.key === "verbosity"
         ? verbosityChange(props.settings(), direction < 0 ? -1 : 1)
-        : item.key === "work_spinner"
-          ? {
-              key: "work_spinner",
-              value:
-                spinners[
-                  (spinners.indexOf(props.settings().work_spinner) + direction + spinners.length) % spinners.length
-                ]!,
-            }
-          : item.key === "mono" || item.key === "fullscreen"
-            ? { key: item.key, value: !props.settings()[item.key] }
-            : { key: item.key, value: props.settings()[item.key] === "show" ? "hide" : "show" }
+        : item.key === "fullscreen"
+          ? { key: item.key, value: !props.settings()[item.key] }
+          : { key: item.key, value: props.settings()[item.key] === "show" ? "hide" : "show" }
     if (!next) return
     setSaving(item.key)
     void Promise.resolve(props.onChange(next))
@@ -1164,11 +1114,14 @@ export function ModelMenu(props: {
   theme: Accessor<FooterTheme>
   providers: Accessor<Provider[] | undefined>
   current: Accessor<Launch["model"]>
+  /** Listed first, in this order. */
+  favorites?: Accessor<PreferredModel[]>
+  onFavorite?: (model: PreferredModel) => void
   onClose: () => void
   onSelect: (model: NonNullable<Launch["model"]>) => void
   mono?: boolean
 }) {
-  const entries = createMemo<ModelEntry[]>(() =>
+  const models = createMemo<ModelEntry[]>(() =>
     (props.providers() ?? [])
       .flatMap((provider) =>
         Object.entries(provider.models)
@@ -1193,6 +1146,7 @@ export function ModelMenu(props: {
               footerTone: current ? ("selection" as const) : undefined,
               keywords: `${provider.id} ${provider.name} ${modelID} ${title} ${footer ?? ""}`,
               current,
+              favorite: false,
             }
           }),
       )
@@ -1210,13 +1164,44 @@ export function ModelMenu(props: {
         return a.display.localeCompare(b.display)
       }),
   )
+  // As in OpenCode's `dialog-model.tsx`: a favorite is in its own group instead of its provider's.
+  const entries = createMemo<ModelEntry[]>(() => {
+    const rest = new Map(models().map((model) => [preferenceKey(model), model]))
+    const favorites = (props.favorites?.() ?? []).flatMap((item) => {
+      const model = rest.get(preferenceKey(item))
+      if (!model) return []
+      rest.delete(preferenceKey(item))
+      const footer = model.current ? model.footer : model.providerName
+      return [{ ...model, category: "Favorites", footer, favorite: true }]
+    })
+    return [...favorites, ...rest.values()]
+  })
   const controller = createSearch({
     entries,
     limit: PANEL_LIST_ROWS,
     onClose: props.onClose,
     onSelect: (item) => props.onSelect({ providerID: item.providerID, modelID: item.modelID }),
     isCurrent: (item) => item.current,
+    isFirst: (item) => item.favorite,
   })
+  Keymap.createLayer(() => ({
+    priority: 1,
+    commands: [
+      {
+        id: "model.dialog.favorite",
+        title: "Favorite",
+        group: "Dialog",
+        run() {
+          const model = controller.items()[controller.menu.selected()]
+          if (!model) return
+          props.onFavorite?.(model)
+          // The row moves, and the selection goes with it.
+          const index = controller.items().findIndex((item) => preferenceKey(item) === preferenceKey(model))
+          if (index !== -1) controller.menu.reveal(index)
+        },
+      },
+    ],
+  }))
 
   return (
     <PanelShell
@@ -1237,7 +1222,11 @@ export function ModelMenu(props: {
         items={() =>
           controller.query().trim() ||
           (controller.layout().compact && new Set(controller.items().map((item) => item.providerID)).size > 1)
-            ? controller.items().map((item) => ({ ...item, footer: item.providerName, footerTone: undefined }))
+            ? controller.items().map((item) => ({
+                ...item,
+                footer: item.favorite ? `* ${item.providerName}` : item.providerName,
+                footerTone: undefined,
+              }))
             : controller.items()
         }
         selected={controller.menu.selected}

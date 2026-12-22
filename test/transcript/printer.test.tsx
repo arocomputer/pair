@@ -19,7 +19,7 @@ afterEach(async () => {
 type Commit = { snapshot: { getRealCharBytes(breaks?: boolean): Uint8Array } }
 
 /** Sets up a printer, and `printed()`, which gives the rows printed since its last call. */
-async function setup() {
+async function setup(held = false) {
   const out = await createTestRenderer({
     width: 60,
     screenMode: "split-footer",
@@ -45,6 +45,7 @@ async function setup() {
     mono: () => false,
     agentColor: () => THEME_DARK.footer.categorical[0]!,
     imagePreview: false,
+    held,
     // How many rows were handed over when the footer heard of some.
     onPrint: () => told.push(rows.length),
   })
@@ -118,4 +119,18 @@ test("a whole entry counts as waiting until its rows are handed over", async () 
   expect(printer.behind()).toBe(true)
   await printer.idle()
   expect(printer.behind()).toBe(false)
+})
+
+test("a chat the terminal has already is not printed again, until it has to be", async () => {
+  const { transcript, printer, printed } = await setup(true)
+  transcript.append({ kind: "user", source: "system", text: "before", phase: "start", messageID: "msg_0" })
+  await printer.idle()
+  printer.resume(true)
+  transcript.append({ kind: "error", source: "system", text: "after", phase: "final" })
+  await printer.idle()
+  expect(printed().filter(Boolean)).toEqual(["after"])
+
+  printer.reset()
+  await printer.idle()
+  expect(printed().filter(Boolean)).toEqual(["┃ before", "after"])
 })

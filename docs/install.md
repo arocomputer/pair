@@ -36,3 +36,7 @@ Then [run your first session](first.md).
 
 [`install.sh`](../install.sh) installs a release: it downloads the archive for your computer, checks it against the
 release's `checksums.txt`, and puts `pair` in `~/.local/bin`. It has nothing to download until the first release.
+
+From then on, `/update` installs new versions of Pair and OpenCode. It uses Homebrew if that is how you installed Pair,
+and `install.sh` otherwise. Pair looks for updates when it starts, unless OpenCode's `update` setting is `"disable"`. A
+Pair you built yourself is never replaced.

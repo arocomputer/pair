@@ -26,6 +26,8 @@ function preferences(statePath: string): Host["preferences"] {
       if (!model) return
       await repository.saveVariant(model, variant).catch(() => undefined)
     },
+    favorites: repository.favorites,
+    setFavorite: (model, enabled) => repository.setFavorite(model, enabled).catch(() => undefined),
   }
 }
 

@@ -4,7 +4,7 @@
 // own. `close()` stops the footer, then the renderer, and prints the exit banner. Full screen also prints the chat then,
 // on the screen the terminal had before. Ctrl-C clears a draft first; pressing it twice exits.
 import path from "path"
-import { buildKittyKeyboardFlags, createCliRenderer, type CliRenderer } from "@opentui/core"
+import { createCliRenderer, type CliRenderer } from "@opentui/core"
 import { isFallbackTitle } from "@opencode/util/session-title-fallback"
 import { createSignal } from "solid-js"
 import { setTerminalTitle } from "../base/renderer"
@@ -67,6 +67,8 @@ export type LifecycleInput = {
   onVariantSelect?: (variant: string | undefined) => CycleResult | void | Promise<CycleResult | void>
   onInterrupt?: () => void
   update?: Update
+  /** This Pair took over from one that restarted. */
+  restored?: { draft?: Prompt; notice?: string }
   onCopy?: (target: CopyTarget) => Promise<string | undefined>
   onQueuedPromptAction?: (action: QueuedPromptAction, inboxID: string) => Promise<void>
   onSubagentSelect?: (sessionID: string | undefined) => void
@@ -78,7 +80,13 @@ export type Lifecycle = {
   setTitle(title?: string): void
   // Forgets the chat for another session and starts it again with the splash.
   clearChat(): Promise<void>
-  close(input: { showExit: boolean; sessionTitle?: string; sessionID?: string; history?: Prompt[] }): Promise<void>
+  close(input: {
+    showExit: boolean
+    restart?: boolean
+    sessionTitle?: string
+    sessionID?: string
+    history?: Prompt[]
+  }): Promise<void>
 }
 
 // Gives the terminal back. Order matters when the chat prints into it: stop taking what is written to stdout before
@@ -141,7 +149,7 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
   const setTitle = (title?: string) => {
     setSession({ id: input.getSessionID?.() ?? input.sessionID, title })
     if (input.host.platform !== "linux") return
-    if (!title || isFallbackTitle(title)) return setTerminalTitle(renderer, "Pair")
+    if (!title || isFallbackTitle(title)) return setTerminalTitle(renderer, "OpenCode")
     setTerminalTitle(renderer, `OC | ${title.length > 40 ? title.slice(0, 37) + "…" : title}`)
   }
   setTitle(input.sessionTitle)
@@ -152,7 +160,7 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
     detail: directoryLabel(input.getDirectory(), input.host.paths.home),
   })
   const animate = !mono && miniConfig.animations !== false
-  const startup = miniSettings.splash === "show" && animate ? banner() : undefined
+  const startup = miniSettings.splash === "show" && animate && !input.restored ? banner() : undefined
 
   const { Footer } = await footerTask
   let closed = false
@@ -172,20 +180,14 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
     first: input.first,
     history: input.history,
     theme,
-    splash: miniSettings.splash === "show" && !startup ? banner() : undefined,
+    splash: miniSettings.splash === "show" && !startup && !input.restored ? banner() : undefined,
     startup,
+    restored: input.restored,
     fullscreen,
     miniConfig,
     miniSettings: {
       current: miniSettings,
       update: input.onSettingChange,
-    },
-    onMonoChange: (mono) => {
-      if (mono) {
-        renderer.disableKittyKeyboard()
-        return
-      }
-      renderer.enableKittyKeyboard(buildKittyKeyboardFlags({ events: input.host.platform === "win32" }))
     },
     onPermissionReply: input.onPermissionReply,
     onFormReply: input.onFormReply,
@@ -196,6 +198,7 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
     onVariantSelect: input.onVariantSelect,
     onInterrupt: input.onInterrupt,
     update: input.update,
+    favorites: input.host.preferences,
     onCopy: input.onCopy,
     onQueuedPromptAction: input.onQueuedPromptAction,
     onEditorOpen: async ({ value }) => {
@@ -248,7 +251,13 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
 
   attachSigint()
 
-  const close = async (next: { showExit: boolean; sessionTitle?: string; sessionID?: string; history?: Prompt[] }) => {
+  const close = async (next: {
+    showExit: boolean
+    restart?: boolean
+    sessionTitle?: string
+    sessionID?: string
+    history?: Prompt[]
+  }) => {
     if (closed) {
       return
     }
@@ -267,19 +276,22 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
       footer.destroy()
       if (input.host.platform === "linux") setTerminalTitle(renderer, "")
       await shutdown(renderer)
-      const exit = next.showExit && settings.splash === "show"
-      // Full screen: the chat stays in the terminal's history, as if it had printed there all along. Otherwise it did,
-      // and only a line's end is missing when no banner follows it.
-      input.host.stdout.write(fullscreen ? chat : exit ? "" : "\n")
-      if (exit)
-        input.host.stdout.write(
-          exitText({
-            title: splashTitle(next.sessionTitle ?? input.sessionTitle, next.history ?? input.history),
-            session_id: next.sessionID || input.getSessionID?.() || input.sessionID,
-            theme,
-            mono: settings.mono,
-          }),
-        )
+      // A Pair that takes over goes on where this one was, below the chat or on a screen of its own.
+      if (!next.restart) {
+        const exit = next.showExit && settings.splash === "show"
+        // Full screen: the chat stays in the terminal's history, as if it had printed there all along. Otherwise it did,
+        // and only a line's end is missing when no banner follows it.
+        input.host.stdout.write(fullscreen ? chat : exit ? "" : "\n")
+        if (exit)
+          input.host.stdout.write(
+            exitText({
+              title: splashTitle(next.sessionTitle ?? input.sessionTitle, next.history ?? input.history),
+              session_id: next.sessionID || input.getSessionID?.() || input.sessionID,
+              theme,
+              mono: settings.mono,
+            }),
+          )
+      }
     }
   }
 

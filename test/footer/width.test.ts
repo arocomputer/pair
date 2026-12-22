@@ -83,6 +83,14 @@ describe("run footer width", () => {
     )
   })
 
+  test("the text at the right end gives way to the model and context, and cost gives way to it", () => {
+    const input = { ...screenshot, right: 20 }
+    expect(statusline({ ...input, width: 60 }).right).toBe(false)
+    const layout = statusline({ ...input, width: 72 })
+    expect(layout.right).toBe(true)
+    expect(layout.groups.map((group) => group.id)).toEqual(["agent", "model", "context"])
+  })
+
   test("a non-fitting high-priority stage does not backfill with shorter facts", () => {
     const input = {
       ...screenshot,

@@ -13,6 +13,7 @@ import { createTestRenderer, ManualClock } from "@opentui/core/testing"
 import { testRender } from "@opentui/solid"
 import { createSignal } from "solid-js"
 import type { FormInfo } from "@opencode/client/promise"
+import { favoriteModels, type PreferredModel } from "../../src/base/preference"
 import { Keymap } from "../../src/context/keymap"
 import type { ClipboardContent, ClipboardService } from "../../src/context/clipboard"
 import {
@@ -29,7 +30,7 @@ import { Transcript } from "../../src/transcript/transcript"
 import { Footer } from "../../src/footer/footer"
 import { EntryContent } from "../../src/transcript/entry"
 import { THEME_DARK, THEME_LIGHT, resolveTheme, type MiniTheme } from "../../src/chat/theme"
-import { BLOCK_SOFT_SLIDE, SEED_MONO, WORK_SPINNERS } from "../../src/ui/motion"
+import { BLOCK_SOFT_SLIDE } from "../../src/ui/motion"
 import { resolveSettings } from "../../src/runtime/boot"
 import { changed } from "../fixture/settings"
 import type {
@@ -938,7 +939,6 @@ test("command panel renders grouped actions without catalog commands", async () 
           subagents={subagents}
           queued={() => []}
           variants={variants}
-          variantCycle="ctrl+t"
           onClose={() => {}}
           onAgent={() => {}}
           onModel={() => {}}
@@ -946,7 +946,6 @@ test("command panel renders grouped actions without catalog commands", async () 
           onSubagent={() => {}}
           onQueued={() => {}}
           onVariant={() => {}}
-          onVariantCycle={() => {}}
           onStatus={() => status++}
           onSettings={() => {}}
           onUpdate={() => {}}
@@ -1044,9 +1043,8 @@ test("the full screen setting says it waits for the next start", async () => {
   }
 })
 
-test.each([false, true])("settings change preferences and preview the work spinner (mono=%s)", async (mono) => {
+test.each([false, true])("settings change preferences (mono=%s)", async (mono) => {
   const [settings, setSettings] = createSignal(resolveSettings())
-  const [animations, setAnimations] = createSignal(true)
   const app = await testRender(
     () => (
       <box width="100%" height="100%">
@@ -1058,7 +1056,6 @@ test.each([false, true])("settings change preferences and preview the work spinn
             setSettings((current) => changed(current, change))
           }}
           mono={mono}
-          animations={animations()}
         />
       </box>
     ),
@@ -1076,8 +1073,6 @@ test.each([false, true])("settings change preferences and preview the work spinn
     expect(frame).toContain("Full tool output")
     expect(frame).toContain("Turn summary")
     expect(frame).toContain("Footer details")
-    expect(frame).toContain("Splash")
-    expect(frame).toContain("Monochrome UI")
     expect(frame).toContain("left/right change")
     if (mono) expect(frame).not.toMatch(/[^\x00-\x7F]/)
 
@@ -1122,51 +1117,6 @@ test.each([false, true])("settings change preferences and preview the work spinn
       thinking: "hide",
       turn_summary: "hide",
     })
-
-    app.mockInput.pressKey("ARROW_DOWN")
-    app.mockInput.pressKey("ARROW_DOWN")
-    app.mockInput.pressKey("ARROW_RIGHT")
-    await app.renderOnce()
-    expect(settings().splash).toBe("hide")
-
-    app.mockInput.pressKey("ARROW_DOWN")
-    app.mockInput.pressKey("ARROW_RIGHT")
-    await app.renderOnce()
-    expect(settings().mono).toBe(true)
-    await app.mockInput.typeText("spinner")
-    await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("soft slide")
-    for (const [key, value] of [
-      ["ARROW_RIGHT", "block-soft-sweep"],
-      ["ARROW_LEFT", "block-soft-slide"],
-      ["ARROW_LEFT", "seed"],
-      ["ARROW_RIGHT", "block-soft-slide"],
-      ["ARROW_RIGHT", "block-soft-sweep"],
-      ["ARROW_RIGHT", "block-low-comet"],
-      ["ARROW_RIGHT", "block-low-duet"],
-    ] as const) {
-      app.mockInput.pressKey(key)
-      await app.renderOnce()
-      expect(settings().work_spinner).toBe(value)
-      const row = app
-        .captureCharFrame()
-        .split("\n")
-        .find((line) => line.includes("Work"))!
-      expect((mono ? SEED_MONO : WORK_SPINNERS[value]).frames).toContain(Array.from(row.trimStart())[0]!)
-    }
-    setSettings((current) => ({ ...current, work_spinner: "quadrant-orbit" }))
-    app.resize(24, 8)
-    await app.renderOnce()
-    await app.renderOnce()
-    expect(app.captureCharFrame()).toContain("quadrant orbit")
-    setAnimations(false)
-    await app.renderOnce()
-    const row = app
-      .captureCharFrame()
-      .split("\n")
-      .find((line) => line.includes("quadrant orbit"))!
-    expect(row.trimStart()).toStartWith(mono ? "* " : "\u25aa ")
-    await app.renderer.idle()
   } finally {
     app.renderer.destroy()
   }
@@ -1186,7 +1136,6 @@ test("command panel shows subagent entry when available", async () => {
           subagents={subagents}
           queued={() => []}
           variants={variants}
-          variantCycle="ctrl+t"
           onClose={() => {}}
           onAgent={() => {}}
           onModel={() => {}}
@@ -1194,7 +1143,6 @@ test("command panel shows subagent entry when available", async () => {
           onSubagent={() => {}}
           onQueued={() => {}}
           onVariant={() => {}}
-          onVariantCycle={() => {}}
           onStatus={() => {}}
           onSettings={() => {}}
           onUpdate={() => {}}
@@ -1238,7 +1186,6 @@ test("command panel keeps completed subagents available", async () => {
           subagents={subagents}
           queued={() => []}
           variants={variants}
-          variantCycle="ctrl+t"
           onClose={() => {}}
           onAgent={() => {}}
           onModel={() => {}}
@@ -1246,7 +1193,6 @@ test("command panel keeps completed subagents available", async () => {
           onSubagent={() => {}}
           onQueued={() => {}}
           onVariant={() => {}}
-          onVariantCycle={() => {}}
           onStatus={() => {}}
           onSettings={() => {}}
           onUpdate={() => {}}
@@ -1767,6 +1713,77 @@ test("footer keeps leader variant binding inactive when leader is disabled", asy
     app.mockInput.pressKey("t")
 
     expect(calls).toEqual([])
+  } finally {
+    app.cleanup()
+  }
+})
+
+test("slash commands and OpenCode's keys open the same panels", async () => {
+  const statuses: string[] = []
+  const submitted: string[] = []
+  const app = await renderFooter({
+    onStatus: (status) => statuses.push(status),
+    onSubmit: (prompt) => {
+      submitted.push(prompt.text)
+      return true
+    },
+  })
+  const frame = async () => {
+    await app.renderOnce()
+    await app.renderOnce()
+    return app.captureCharFrame()
+  }
+  const leader = (key: string) => {
+    app.mockInput.pressKey("x", { ctrl: true })
+    app.mockInput.pressKey(key)
+  }
+  try {
+    await app.renderOnce()
+    for (const [name, title, key] of [
+      ["/models", "Select model", "m"],
+      ["/agents", "Select agent", "a"],
+      ["/thinking", "Select variant", undefined],
+    ] as const) {
+      await app.mockInput.typeText(name)
+      app.mockInput.pressEnter()
+      expect(await frame()).toContain(title)
+      app.mockInput.pressKey("c", { ctrl: true })
+      expect(await frame()).not.toContain(title)
+      expect(app.renderer.currentFocusedEditor?.plainText).toBe("")
+      if (!key) continue
+      leader(key)
+      expect(await frame()).toContain(title)
+      app.mockInput.pressKey("c", { ctrl: true })
+      await frame()
+    }
+
+    await app.mockInput.typeText("/status")
+    app.mockInput.pressEnter()
+    leader("s")
+    expect(statuses).toHaveLength(2)
+    expect(statuses[1]).toBe(statuses[0]!)
+    expect(submitted).toEqual([])
+
+    await app.mockInput.typeText("half a thought")
+    leader("n")
+    await frame()
+    expect(submitted).toEqual(["/new"])
+    expect(app.renderer.currentFocusedEditor?.plainText).toBe("half a thought")
+  } finally {
+    app.cleanup()
+  }
+})
+
+test("the slash menu lists one way to exit", async () => {
+  const app = await renderFooter({})
+  try {
+    await app.renderOnce()
+    await app.mockInput.typeText("/")
+    await app.renderOnce()
+    const names = app.captureCharFrame().match(/\/[a-z]+(?= )/g)
+    expect(names).toContain("/exit")
+    expect(names).not.toContain("/quit")
+    expect(names).not.toContain("/q")
   } finally {
     app.cleanup()
   }
@@ -2528,15 +2545,17 @@ test("model panel keeps light search and options readable on a transparent backg
 
   const app = await testRender(
     () => (
-      <box width={100} height={COMMAND_PANEL_ROWS} backgroundColor={background}>
-        <ModelMenu
-          theme={() => theme.footer}
-          providers={providers}
-          current={current}
-          onClose={() => {}}
-          onSelect={() => {}}
-        />
-      </box>
+      <Keymap.Provider config={miniConfig}>
+        <box width={100} height={COMMAND_PANEL_ROWS} backgroundColor={background}>
+          <ModelMenu
+            theme={() => theme.footer}
+            providers={providers}
+            current={current}
+            onClose={() => {}}
+            onSelect={() => {}}
+          />
+        </box>
+      </Keymap.Provider>
     ),
     {
       width: 100,
@@ -2591,6 +2610,61 @@ test("model panel keeps light search and options readable on a transparent backg
   } finally {
     app.renderer.destroy()
     theme.block.syntax?.destroy()
+  }
+})
+
+test("ctrl+f moves a model to the favorites at the top of the menu, and back", async () => {
+  const names = ["Alpha", "Beta", "Gamma"]
+  const providers: Provider[] = [
+    {
+      id: "openai",
+      name: "OpenAI",
+      models: Object.fromEntries(names.map((name) => [name, model({ id: name, name })])),
+    },
+  ]
+  // OpenCode keeps favorites whose provider is not connected. They are not listed.
+  const [favorites, setFavorites] = createSignal<PreferredModel[]>([{ providerID: "gone", modelID: "x" }])
+  const selected: string[] = []
+  const app = await testRender(
+    () => (
+      <Keymap.Provider config={miniConfig}>
+        <ModelMenu
+          theme={() => THEME_DARK.footer}
+          providers={() => providers}
+          current={() => undefined}
+          favorites={favorites}
+          onFavorite={(model) =>
+            setFavorites((list) => favoriteModels(model, list, !list.some((item) => item.modelID === model.modelID)))
+          }
+          onClose={() => {}}
+          onSelect={(model) => selected.push(model.modelID)}
+        />
+      </Keymap.Provider>
+    ),
+    { width: 100, height: COMMAND_PANEL_ROWS + 1 },
+  )
+  const order = async () => {
+    await app.renderOnce()
+    return app.captureCharFrame().match(/Favorites|(?:Alpha|Beta|Gamma)(?= {2})/g)
+  }
+  try {
+    expect(await order()).toEqual(["Alpha", "Beta", "Gamma"])
+    app.mockInput.pressArrow("down")
+    app.mockInput.pressKey("f", { ctrl: true })
+    expect(await order()).toEqual(["Favorites", "Beta", "Alpha", "Gamma"])
+    app.mockInput.pressEnter()
+    expect(selected).toEqual(["Beta"])
+
+    // A search lists the favorite first, though the others match as well.
+    app.mockInput.pressKey("a")
+    expect((await order())![0]).toBe("Beta")
+    expect(app.captureCharFrame()).toContain("* OpenAI")
+    app.mockInput.pressKey("f", { ctrl: true })
+    await app.renderOnce()
+    expect(app.captureCharFrame()).not.toContain("* OpenAI")
+    expect(favorites()).toEqual([{ providerID: "gone", modelID: "x" }])
+  } finally {
+    app.renderer.destroy()
   }
 })
 
