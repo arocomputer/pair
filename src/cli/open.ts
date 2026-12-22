@@ -1,4 +1,4 @@
-// Open Pair on a session: read piped input, choose the session, and keep trying while the server restarts.
+// Open Mini on a session: read piped input, choose the session, and keep trying while the server restarts.
 import { Service, type Endpoint } from "@opencode/client/service"
 import { ClientError, OpenCode, type OpenCodeClient } from "@opencode/client/promise"
 import type { StartInput } from "../runtime/runtime"
@@ -33,7 +33,7 @@ type Model = StartInput["model"]
 
 class InputError extends Error {}
 
-/** Runs until the user leaves. Returns what to open again when Pair is to restart. */
+/** Runs until the user leaves. Returns what to open again when Mini is to restart. */
 export async function openSession(input: Options) {
   try {
     validate(input)
@@ -181,7 +181,7 @@ export async function resolveWithReconnect<A>(input: {
 }
 
 export function requireTerminal() {
-  if (!process.stdout.isTTY) fail("pair requires a TTY stdout")
+  if (!process.stdout.isTTY) fail("mini requires a TTY stdout")
 }
 
 /** @internal Exported for testing. */

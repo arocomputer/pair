@@ -1,4 +1,4 @@
-// Builds `dist/pair`, one executable for this machine with everything in it except OpenCode.
+// Builds `dist/mini`, one executable for this machine with everything in it except OpenCode.
 import { createSolidTransformPlugin } from "@opentui/solid/bun-plugin"
 
 const result = await Bun.build({
@@ -12,6 +12,6 @@ const result = await Bun.build({
   splitting: true,
   // OpenTUI names its library for both Linux C libraries, and only this machine's is installed.
   define: { "process.env.OPENTUI_LIBC": JSON.stringify(process.env.OPENTUI_LIBC ?? "glibc") },
-  compile: { outfile: "dist/pair", autoloadBunfig: false, autoloadDotenv: false },
+  compile: { outfile: "dist/mini", autoloadBunfig: false, autoloadDotenv: false },
 })
 if (!result.success) throw new AggregateError(result.logs, "Build failed")

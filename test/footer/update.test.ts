@@ -8,7 +8,7 @@ import { createUpdate } from "../../src/chat/update"
 import { testConfig } from "../fixture/config"
 
 const opencode: Release = { program: "OpenCode", from: "2.6.5", to: "2.6.6", installed: false }
-const pair: Release = { program: "Pair", from: "0.1.0", to: "0.2.0", installed: false }
+const mini: Release = { program: "Mini", from: "0.1.0", to: "0.2.0", installed: false }
 
 async function setup(updater: Partial<Updater> | undefined, server = () => "2.6.5", width = 100) {
   const app = await createTestRenderer({
@@ -69,7 +69,7 @@ async function setup(updater: Partial<Updater> | undefined, server = () => "2.6.
     async open() {
       await app.renderOnce()
       await app.mockInput.typeText("/update")
-      await shows("update Pair and OpenCode")
+      await shows("update Mini and OpenCode")
       app.mockInput.pressEnter()
     },
     async [Symbol.asyncDispose]() {
@@ -131,7 +131,7 @@ test("both programs update in one go, with one restart that keeps the draft", as
   let server = "2.6.5"
   await using app = await setup(
     {
-      notice: async () => [pair, opencode],
+      notice: async () => [mini, opencode],
       install: async (release) => {
         order.push(release.program)
         return release.to
@@ -144,19 +144,19 @@ test("both programs update in one go, with one restart that keeps the draft", as
     () => server,
   )
   await app.update.look()
-  await app.shows("/update Pair and OpenCode")
+  await app.shows("/update Mini and OpenCode")
   await app.update.open()
   await app.update.install()
   expect(app.update.state()?.type).toBe("installed")
   const draft: Prompt = { text: "half a thought", parts: [] }
   await app.update.restart(draft)
-  expect(order).toEqual(["Pair", "OpenCode", "server"])
+  expect(order).toEqual(["Mini", "OpenCode", "server"])
   expect(app.relaunched).toEqual([draft])
 })
 
 test("when one install fails the other stays installed and waits for a restart", async () => {
   await using app = await setup({
-    notice: async () => [pair, opencode],
+    notice: async () => [mini, opencode],
     install: async (release) => {
       if (release.program === "OpenCode") throw new Error("Could not detect the installation method.")
       return release.to
@@ -167,13 +167,13 @@ test("when one install fails the other stays installed and waits for a restart",
   await app.shows("OpenCode  2.6.5 → 2.6.6")
   app.enter()
   await app.shows("OpenCode: Could not detect the installation method.")
-  await app.shows("Pair 0.2.0 is installed.")
+  await app.shows("Mini 0.2.0 is installed.")
   app.enter()
   await app.shows("/update OpenCode 2.6.6")
   expect(app.update.notice().map((release) => release.installed)).toEqual([true, false])
 })
 
-test("a private server ends with Pair, so its update restarts Pair", async () => {
+test("a private server ends with Mini, so its update restarts Mini", async () => {
   await using app = await setup({})
   await app.open()
   await app.shows("OpenCode  2.6.5 → 2.6.6")
@@ -184,7 +184,7 @@ test("a private server ends with Pair, so its update restarts Pair", async () =>
 })
 
 test("Restart waits until the reply is finished", async () => {
-  await using app = await setup({ check: async () => [{ ...pair, installed: true }] })
+  await using app = await setup({ check: async () => [{ ...mini, installed: true }] })
   await app.open()
   app.footer.event({ type: "stream.patch", patch: { phase: "running" } })
   await app.shows("You can restart when this reply is finished.")

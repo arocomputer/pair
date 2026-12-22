@@ -1,11 +1,11 @@
 {
-  "name": "pair",
+  "name": "mini",
   "version": "0.1.0-dev",
   "description": "A small, fast terminal interface for OpenCode",
   "private": true,
   "license": "MIT",
   "type": "module",
-  "repository": "github:arocomputer/pair",
+  "repository": "github:fschrhunt/mini",
   "scripts": {
     "prepare": "husky"
   },

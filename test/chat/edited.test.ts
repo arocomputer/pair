@@ -100,7 +100,7 @@ describe("run prompt editor helpers", () => {
     ])
   })
 
-  test.each(["wcwidth", "unicode"] as const)("uses %s editor offsets when realigning Pair parts", (widthMethod) => {
+  test.each(["wcwidth", "unicode"] as const)("uses %s editor offsets when realigning Mini parts", (widthMethod) => {
     const part = {
       type: "agent",
       name: "助手",

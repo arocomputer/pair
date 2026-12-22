@@ -3,10 +3,10 @@
 Open a terminal in a project you're comfortable sharing with your model's provider, and run:
 
 ```sh
-pair
+mini
 ```
 
-Pair connects to OpenCode's background service, starting it if it isn't running, and opens a new chat.
+Mini connects to OpenCode's background service, starting it if it isn't running, and opens a new chat.
 
 ## Ask something
 
@@ -21,7 +21,7 @@ chat. Press ctrl+o to open the last command's output or the last change in full.
 
 ## Point at files, and run commands
 
-- Type `@` to mention a file or an agent. Pair completes the name as you type.
+- Type `@` to mention a file or an agent. Mini completes the name as you type.
 - Type `/` for commands, such as `/new` for a new chat. [Commands and keys](commands.md) lists them.
 - Start a line with `!` to run a shell command yourself. Its output goes into the chat, where the model can see it.
 
@@ -33,5 +33,5 @@ once, allow it always, or reject it and say what to do instead.
 ## Stop, leave and come back
 
 - Press esc to stop the model.
-- `/exit` or ctrl+d closes Pair. The chat stays in your terminal, with the command that continues it.
-- `pair -c` continues the last chat. `pair -s ID` continues a particular one.
+- `/exit` or ctrl+d closes Mini. The chat stays in your terminal, with the command that continues it.
+- `mini -c` continues the last chat. `mini -s ID` continues a particular one.

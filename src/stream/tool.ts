@@ -42,7 +42,7 @@ export function permissionTool(request: PermissionRequest, tools: Map<string, Se
 }
 
 /**
- * The call as it is after `event`. `current` is what earlier events said about it, which can be nothing when Pair joins
+ * The call as it is after `event`. `current` is what earlier events said about it, which can be nothing when Mini joins
  * late. Returns undefined for input that is no longer expected.
  */
 export function toolFromEvent(

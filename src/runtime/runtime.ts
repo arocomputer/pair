@@ -1,6 +1,6 @@
-// Run one Pair from start to exit. Start reading here.
+// Run one Mini from start to exit. Start reading here.
 //
-// The prompt shows before the session is known. Then Pair loads the settings, models and history, subscribes to the
+// The prompt shows before the session is known. Then Mini loads the settings, models and history, subscribes to the
 // server's events, and runs prompts until the footer closes. A new local session subscribes only when it's first used.
 import { SessionMessage } from "@opencode/schema/session-message"
 import { copyText } from "../chat/copy"
@@ -43,7 +43,7 @@ type RuntimeInput = {
   miniConfig?: MiniConfig | Promise<MiniConfig>
   config?: Pick<Config.Interface, "update">
   updater?: Updater
-  /** This Pair took over from one that restarted, which left the chat in the terminal. */
+  /** This Mini took over from one that restarted, which left the chat in the terminal. */
   restored?: { draft?: Prompt; notice?: string }
 }
 
@@ -63,7 +63,7 @@ export type StartInput = {
   miniConfig?: MiniConfig | Promise<MiniConfig>
   config?: Pick<Config.Interface, "update">
   updater?: Updater
-  /** This Pair took over from one that restarted, which left the chat in the terminal. */
+  /** This Mini took over from one that restarted, which left the chat in the terminal. */
   restored?: { draft?: Prompt; notice?: string }
 }
 
@@ -996,7 +996,7 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<Restart
 
 // Deferred mode paints before session resolution. The caller may back the
 // generated client with a transport that is still acquiring a daemon.
-// Returns what to open again when Pair ends to restart.
+// Returns what to open again when Mini ends to restart.
 export async function startMini(input: StartInput, deps?: RuntimeDeps): Promise<Restart | undefined> {
   const sdk = input.sdk
 

@@ -498,7 +498,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     readyResolve = resolve
     readyReject = reject
   })
-  const abortReady = () => readyReject(new Error("Pair closed before the event stream connected"))
+  const abortReady = () => readyReject(new Error("Mini closed before the event stream connected"))
   controller.signal.addEventListener("abort", abortReady, { once: true })
   const offFooterClose = input.footer.onClose(() => controller.abort())
   const waitUntilConnected = async (signal?: AbortSignal) => {

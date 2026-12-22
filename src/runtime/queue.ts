@@ -1,6 +1,6 @@
 // Run prompts one at a time.
 //
-// A prompt sent during a turn goes straight to the server's own queue. Commands Pair handles itself, such as /new, wait
+// A prompt sent during a turn goes straight to the server's own queue. Commands Mini handles itself, such as /new, wait
 // their turn here. Resolves once the footer is closed and the work in flight is done.
 import { SessionMessage } from "@opencode/schema/session-message"
 import { Locale } from "../base/locale"
@@ -102,7 +102,7 @@ export async function runPromptQueue(input: QueueInput): Promise<void> {
 
     state.closed = true
     state.queue.length = 0
-    // Ordinary turn signals map to session.interrupt; exiting should only detach Pair.
+    // Ordinary turn signals map to session.interrupt; exiting should only detach Mini.
     if (state.active?.mode === "shell") state.ctrl?.abort()
     admissionController.abort()
     stop.resolve({ type: "closed" })

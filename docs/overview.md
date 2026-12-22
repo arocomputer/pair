@@ -1,9 +1,9 @@
-# What is Pair?
+# What is Mini?
 
-Pair is a terminal interface for [OpenCode](https://opencode.ai). You type a prompt, the model works in your project,
-and the chat shows what it did. OpenCode runs the model and its tools; Pair is the screen.
+Mini is a terminal interface for [OpenCode](https://opencode.ai). You type a prompt, the model works in your project,
+and the chat shows what it did. OpenCode runs the model and its tools; Mini is the screen.
 
-[Install Pair](install.md) to try it in a project.
+[Install Mini](install.md) to try it in a project.
 
 ## What you get
 
@@ -11,14 +11,14 @@ and the chat shows what it did. OpenCode runs the model and its tools; Pair is t
   it leaves one short line in the chat: files read, how a command ended, what an edit changed.
 - **Replies as they're written.** Text, lists and code arrive word by word.
 - **The chat where you want it.** It prints into your terminal, like any command's output, so your terminal scrolls
-  and searches it. Or turn on [full screen](settings.md#where-the-chat-goes) and Pair scrolls it itself.
-- **Nothing to set up twice.** Pair reads OpenCode's models, logins, chats, theme and keys.
+  and searches it. Or turn on [full screen](settings.md#where-the-chat-goes) and Mini scrolls it itself.
+- **Nothing to set up twice.** Mini reads OpenCode's models, logins, chats, theme and keys.
 
-## What Pair leaves to OpenCode
+## What Mini leaves to OpenCode
 
-Pair has no model settings of its own. You sign in to providers, add tools and write agents in OpenCode, and Pair uses
-them. A chat you start in Pair is an OpenCode session, so `opencode` can open it too.
+Mini has no model settings of its own. You sign in to providers, add tools and write agents in OpenCode, and Mini uses
+them. A chat you start in Mini is an OpenCode session, so `opencode` can open it too.
 
-Pair is not built by the OpenCode team and is not affiliated with them. Its interface began as OpenCode's mini mode.
+Mini is not built by the OpenCode team and is not affiliated with them. Its interface began as OpenCode's mini mode.
 
 [Run your first session](first.md).

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { normalizeTool, toolOutputText, toolPath } from "../../src/chat/tool"
 
-describe("Pair tool presentation", () => {
+describe("Mini tool presentation", () => {
   test("uses shell output without the model-facing status", () => {
     expect(
       toolOutputText("shell", [

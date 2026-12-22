@@ -1,4 +1,4 @@
-# Pair releases
+# Mini releases
 
 <!--
 Each release is a `## vX.Y.Z · YYYY-MM-DD` section, newest first; changes land under
@@ -12,14 +12,14 @@ Each release is a `## vX.Y.Z · YYYY-MM-DD` section, newest first; changes land 
 
 ## Unreleased
 
-Pair runs on its own
+Mini runs on its own
 
 ### New
 
-- Run `pair` on its own. It uses your installed OpenCode for models, logins and tools, and shares its chats and settings.
-- No OpenCode yet? Pair offers to install it. It works with OpenCode 2.0 and newer.
-- `/update` updates Pair and OpenCode together. The right end of the status line says which has a new version. You choose
-  when to restart, and Pair comes back in the same chat with what you were typing.
+- Run `mini` on its own. It uses your installed OpenCode for models, logins and tools, and shares its chats and settings.
+- No OpenCode yet? Mini offers to install it. It works with OpenCode 2.0 and newer.
+- `/update` updates Mini and OpenCode together. The right end of the status line says which has a new version. You choose
+  when to restart, and Mini comes back in the same chat with what you were typing.
 - `/models`, `/agents`, `/thinking` and `/status` work from the prompt. So do OpenCode's keys: ctrl+x m for models, a for
   agents, n for a new session and s for status.
 - Your favorite models from OpenCode are at the top of the model menu. ctrl+f there adds or removes one.
@@ -27,7 +27,7 @@ Pair runs on its own
   code block and your last message.
 - ctrl+o opens the last command's output or the last change in full, above the prompt. tab goes to older ones.
 - Choose where the chat goes. By default it prints into your terminal, which scrolls, selects and searches it as it
-  does everything else. Turn on Full screen in `/settings`, or start with `--fullscreen`, and Pair draws the chat on a
+  does everything else. Turn on Full screen in `/settings`, or start with `--fullscreen`, and Mini draws the chat on a
   screen of its own.
 - In full screen, the wheel, PageUp and PageDown scroll the chat, ctrl+home and ctrl+end go to its start and end, and
   new replies leave you where you are while you read further up. When you quit, the chat stays in the terminal.
@@ -38,7 +38,7 @@ Pair runs on its own
 
 - Shorter menus. `/quit` and `/q` still work, but only `/exit` is listed. Splash, Work spinner and Monochrome UI moved out
   of `/settings` and are set in `cli.json`.
-- Pair looks like OpenCode's Mini again: its name, its mark and its terminal title.
+- The name, mark and terminal title are the ones OpenCode's own Mini has.
 - Tools are easier to follow. What is running shows above the prompt, with the end of a command's output, and leaves a
   short result in the chat: files read as one line, commands with how they ended, edits with their changes. A failed
   command keeps the end of its output.
@@ -55,22 +55,22 @@ Pair runs on its own
   the terminal, the chat is printed again at the new width once you stop, which clears the terminal's history.
 - Replies show word by word as they are written. Long paragraphs, lists and code used to appear only when they were done,
   and with tools hidden the whole reply did.
-- When the model's provider turns a request away, Pair says why and counts down to the next try.
+- When the model's provider turns a request away, Mini says why and counts down to the next try.
 - Prompts that wait for a command to finish are listed above the prompt, and can be taken back.
 - Changing the tools or thinking setting works on the chat that is open.
 
 ### Fixed
 
-- The prompt no longer drops a row just after Pair starts.
+- The prompt no longer drops a row just after Mini starts.
 - ctrl+c closes the agent menu, as it does the others.
 - A `!` command that fails prints its output in full rows. They could run together.
-- Closing the terminal window closes Pair. It could keep running and use half a CPU core.
+- Closing the terminal window closes Mini. It could keep running and use half a CPU core.
 - The first line of a reply uses the full width.
 - Turn summaries stay after a resize.
 - A quick reply no longer prints twice.
 - Typing as a permission request or question opens no longer answers it.
 - Stopping a `!` command ends it. It could keep running unseen.
-- Pair keeps going when `/compact` fails or a `--standalone` server dies.
+- Mini keeps going when `/compact` fails or a `--standalone` server dies.
 - The summary of a slash command comes after its reply, with the right time.
 - "Reconnecting" shows on wide terminals too.
 - Resizing no longer repeats `!` commands or old messages, drops words from a reply that is being written, or leaves a

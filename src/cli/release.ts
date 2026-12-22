@@ -1,4 +1,4 @@
-// Pair's own releases on GitHub: finding a newer one, and installing it over the Pair that is running.
+// Mini's own releases on GitHub: finding a newer one, and installing it over the Mini that is running.
 import { spawn } from "node:child_process"
 import { realpathSync } from "node:fs"
 import path from "node:path"
@@ -8,11 +8,11 @@ import { readVersion } from "./startup"
 import { VERSION } from "./version"
 
 /**
- * The `pair` to start for the version that is installed. Homebrew keeps each version in a folder of its own, so there
+ * The `mini` to start for the version that is installed. Homebrew keeps each version in a folder of its own, so there
  * it is the link on the PATH. Read once, at the start: an update moves that link away from the running program.
  */
 export const program = (() => {
-  const link = Bun.which("pair")
+  const link = Bun.which("mini")
   try {
     return link && realpathSync(link) === realpathSync(process.execPath) ? link : process.execPath
   } catch {
@@ -20,11 +20,11 @@ export const program = (() => {
   }
 })()
 
-/** Without arguments, the releases of the running Pair. `$PAIR_RELEASES` replaces the address, as in `install.sh`. */
+/** Without arguments, the releases of the running Mini. `$MINI_RELEASES` replaces the address, as in `install.sh`. */
 export function createReleases(input: { version?: string; program?: string } = {}) {
   const running = input.version ?? VERSION
   const file = input.program ?? program
-  const releases = process.env.PAIR_RELEASES ?? "https://github.com/arocomputer/pair/releases"
+  const releases = process.env.MINI_RELEASES ?? "https://github.com/fschrhunt/mini/releases"
   const installed = async () => readVersion(await run(file, ["--version"]))
   return {
     /** Nothing for a build of a checkout, such as `0.1.0-dev`. */
@@ -33,16 +33,16 @@ export function createReleases(input: { version?: string; program?: string } = {
       const [latest, current] = await Promise.all([latestRelease(releases), installed()])
       const newer = (version: string | undefined, than: string) =>
         version !== undefined && Bun.semver.order(version, than) > 0
-      if (newer(latest, current ?? running)) return { program: "Pair", from: running, to: latest!, installed: false }
-      // Another Pair may have installed it while this one kept running.
-      if (newer(current, running)) return { program: "Pair", from: running, to: current!, installed: true }
+      if (newer(latest, current ?? running)) return { program: "Mini", from: running, to: latest!, installed: false }
+      // Another Mini may have installed it while this one kept running.
+      if (newer(current, running)) return { program: "Mini", from: running, to: current!, installed: true }
     },
-    /** Replaces the file, which the running Pair does not notice. Returns the version now installed. */
+    /** Replaces the file, which the running Mini does not notice. Returns the version now installed. */
     async install(version: string) {
       const real = realpathSync(file)
       if (real.includes("/Cellar/")) {
         await run("brew", ["update"])
-        await run("brew", ["upgrade", "arocomputer/tap/pair"])
+        await run("brew", ["upgrade", "fschrhunt/tap/mini"])
       } else {
         await run("sh", ["-s", "--", "--version", version, "--dir", path.dirname(real)], installer)
       }

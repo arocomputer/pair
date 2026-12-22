@@ -9,7 +9,7 @@ export type PreferredModel = {
   modelID: string
 }
 
-/** The whole file. OpenCode keeps more in it than Pair uses, and a save must leave that as it is. */
+/** The whole file. OpenCode keeps more in it than Mini uses, and a save must leave that as it is. */
 type Saved = Record<string, unknown> & {
   variant: Record<string, string | undefined>
   favorite: PreferredModel[]

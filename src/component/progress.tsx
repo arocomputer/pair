@@ -1,5 +1,5 @@
 /** @jsxImportSource @opentui/solid */
-// OpenCode's animated update screen: with its mark, the step it is on and a glowing line. Pair shows it while OpenCode's
+// OpenCode's animated update screen: with its mark, the step it is on and a glowing line. Mini shows it while OpenCode's
 // server restarts after an update.
 //
 // From OpenCode's `update-preflight.tsx`, so compare with that file when OpenCode changes it. Two things differ: steps

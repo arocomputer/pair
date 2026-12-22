@@ -1,6 +1,6 @@
 /** @jsxImportSource @opentui/solid */
 // The update box that `/update` opens, with the buttons and most of the wording of OpenCode's `dialog-update.tsx`. It
-// lists Pair as well, and has the line at the left of OpenCode's `toast.tsx`.
+// lists Mini as well, and has the line at the left of OpenCode's `toast.tsx`.
 import { parseColor, TextAttributes } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch, type Accessor } from "solid-js"
@@ -22,7 +22,7 @@ export function UpdateBox(props: {
   animations?: boolean
   /** A reply is being written, which a restart would cut off. */
   busy: () => boolean
-  /** The prompt being written, which a restarted Pair opens again. */
+  /** The prompt being written, which a restarted Mini opens again. */
   draft: () => Prompt
   onClose: () => void
   onRows: (rows: number) => void
@@ -60,8 +60,8 @@ export function UpdateBox(props: {
         : "Update successful! Restart to use it. Your chat stays open."
     if (current.type === "current")
       return props.update.remote
-        ? "Pair is up to date. This server is updated where it runs."
-        : "Pair and OpenCode are up to date."
+        ? "Mini is up to date. This server is updated where it runs."
+        : "Mini and OpenCode are up to date."
     if (current.type === "failed") return current.message
   }
   const buttons = createMemo(() => {

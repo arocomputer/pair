@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// The `pair` command: reads the flags, connects to OpenCode's server and runs the interface.
+// The `mini` command: reads the flags, connects to OpenCode's server and runs the interface.
 import { Global } from "@opencode/util/global"
 import { parseArgs } from "node:util"
 import { openConfig } from "./cli/config"
@@ -7,13 +7,13 @@ import { errorMessage } from "./base/error"
 import { openSession, requireTerminal } from "./cli/open"
 import { connect } from "./cli/server"
 import { createUpdater } from "./cli/update"
-import { restartPair, takeHandoff } from "./cli/restart"
+import { restartProgram, takeHandoff } from "./cli/restart"
 import { VERSION } from "./cli/version"
 import { resolve } from "./config/settings"
 
-const HELP = `pair ${VERSION}: a small, fast terminal interface for OpenCode
+const HELP = `mini ${VERSION}: a small, fast terminal interface for OpenCode
 
-Usage: pair [options]
+Usage: mini [options]
 
   -c, --continue            continue the last session
   -s, --session ID          continue a session, or create it with this ID
@@ -21,11 +21,11 @@ Usage: pair [options]
   -m, --model MODEL         model to use, as provider/model
       --agent NAME          agent to use
   -p, --prompt TEXT         first prompt
-      --fullscreen          draw the chat on a screen of Pair's own; --no-fullscreen prints it into the terminal
+      --fullscreen          draw the chat on a screen of Mini's own; --no-fullscreen prints it into the terminal
       --no-replay           do not restore history on resume
       --replay-limit N      restore only the newest N messages (default: 200)
       --server URL          connect to this server; its password is read from OPENCODE_PASSWORD
-      --standalone          use a private server that ends with Pair
+      --standalone          use a private server that ends with Mini
   -v, --version             print the version
   -h, --help                print this help
 `
@@ -69,7 +69,7 @@ async function main() {
       updater: createUpdater({ ...paths, server: values.server ? "remote" : values.standalone ? "private" : "shared" }),
       restored: handoff && {
         draft: handoff.draft,
-        notice: handoff.from === VERSION ? undefined : `updated to Pair ${VERSION}`,
+        notice: handoff.from === VERSION ? undefined : `updated to Mini ${VERSION}`,
       },
       continue: values.continue,
       session: values.session,
@@ -99,16 +99,16 @@ async function main() {
     ...(values.replay === undefined ? [] : [values.replay ? "--replay" : "--no-replay"]),
     ...(limit === undefined ? [] : ["--replay-limit", limit]),
   ]
-  restartPair(restart, flags, paths.state)
+  restartProgram(restart, flags, paths.state)
 }
 
-// The terminal closed. OpenTUI handles this signal by cleaning up without exiting, which left Pair running unseen.
+// The terminal closed. OpenTUI handles this signal by cleaning up without exiting, which left Mini running unseen.
 process.once("SIGHUP", () => process.exit(129))
 
 await main().then(
   () => process.exit(),
   (error) => {
-    process.stderr.write(`pair: ${errorMessage(error)}\n`)
+    process.stderr.write(`mini: ${errorMessage(error)}\n`)
     process.exit(1)
   },
 )

@@ -1,4 +1,4 @@
-// Pair's colours, from the chosen theme or the terminal's own palette.
+// Mini's colours, from the chosen theme or the terminal's own palette.
 import { RGBA, SyntaxStyle, type CliRenderer, type ColorInput, type TerminalColors } from "@opentui/core"
 import { generateSyntax, resolveThemeDocument, themeModes, type ResolvedTheme } from "@opencode/theme/tui"
 import { allThemes, defaultTheme, isThemeSource, parseTheme, type ThemeDocumentSource } from "../theme/themes"
@@ -277,7 +277,7 @@ export async function resolveTheme(
       ? detected
       : palettes.get(renderer)
   if (colors) palettes.set(renderer, colors)
-  // Pair stays transparent: fresh OSC 11 wins, but cached colors must not override a new renderer mode.
+  // Mini stays transparent: fresh OSC 11 wins, but cached colors must not override a new renderer mode.
   const mode =
     (detected && terminalMode(detected)) ??
     renderer.themeMode ??
@@ -291,7 +291,7 @@ export async function resolveTheme(
   const resolved = await themeSource(name, colors, mode)
     .then((source) => {
       const document = parseTheme(source, name)
-      // Pair keeps the terminal background, so the opposite theme mode is not a safe fallback.
+      // Mini keeps the terminal background, so the opposite theme mode is not a safe fallback.
       if (themeModes(document).includes(mode)) return resolveThemeDocument(document, mode)
     })
     .catch(() => undefined)

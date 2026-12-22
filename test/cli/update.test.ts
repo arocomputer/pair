@@ -6,7 +6,7 @@ import { checksDisabled, upgradeError } from "../../src/cli/update"
 import { tmpdir } from "../fixture/folder"
 
 test("OpenCode 1 is refused, and a build without a version is not", () => {
-  expect(() => requireVersion("1.19.6")).toThrow("Pair needs OpenCode 2 or newer, and you have 1.19.6")
+  expect(() => requireVersion("1.19.6")).toThrow("Mini needs OpenCode 2 or newer, and you have 1.19.6")
   requireVersion("2.0.0")
   requireVersion(undefined)
 })

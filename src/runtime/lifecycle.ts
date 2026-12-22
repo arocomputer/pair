@@ -1,6 +1,6 @@
 // Start and stop the terminal: the renderer, the theme from the terminal's colours, the banners and the footer.
 //
-// The chat prints into the terminal, with the footer below it, unless the `fullscreen` setting gives Pair a screen of its
+// The chat prints into the terminal, with the footer below it, unless the `fullscreen` setting gives Mini a screen of its
 // own. `close()` stops the footer, then the renderer, and prints the exit banner. Full screen also prints the chat then,
 // on the screen the terminal had before. Ctrl-C clears a draft first; pressing it twice exits.
 import path from "path"
@@ -67,7 +67,7 @@ export type LifecycleInput = {
   onVariantSelect?: (variant: string | undefined) => CycleResult | void | Promise<CycleResult | void>
   onInterrupt?: () => void
   update?: Update
-  /** This Pair took over from one that restarted. */
+  /** This Mini took over from one that restarted. */
   restored?: { draft?: Prompt; notice?: string }
   onCopy?: (target: CopyTarget) => Promise<string | undefined>
   onQueuedPromptAction?: (action: QueuedPromptAction, inboxID: string) => Promise<void>
@@ -113,7 +113,7 @@ function directoryLabel(directory: string, home: string) {
   return display.replaceAll("\\", "/")
 }
 
-// Boots the renderer and constructs the Footer, which draws all that Pair draws.
+// Boots the renderer and constructs the Footer, which draws all that Mini draws.
 export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle> {
   const footerTask = import("../footer/footer")
   const miniConfig = await input.miniConfig
@@ -276,7 +276,7 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
       footer.destroy()
       if (input.host.platform === "linux") setTerminalTitle(renderer, "")
       await shutdown(renderer)
-      // A Pair that takes over goes on where this one was, below the chat or on a screen of its own.
+      // A Mini that takes over goes on where this one was, below the chat or on a screen of its own.
       if (!next.restart) {
         const exit = next.showExit && settings.splash === "show"
         // Full screen: the chat stays in the terminal's history, as if it had printed there all along. Otherwise it did,

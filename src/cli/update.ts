@@ -1,5 +1,5 @@
-// Updates to Pair and OpenCode. For OpenCode, Pair asks the same address OpenCode does, and leaves the installing to
-// `opencode upgrade`. Pair's own releases are in `release.ts`.
+// Updates to Mini and OpenCode. For OpenCode, Mini asks the same address OpenCode does, and leaves the installing to
+// `opencode upgrade`. Mini's own releases are in `release.ts`.
 import { Service } from "@opencode/client/service"
 import { parse } from "jsonc-parser"
 import { execFile } from "node:child_process"
@@ -12,7 +12,7 @@ import { createReleases, run } from "./release"
 import { readVersion } from "./startup"
 
 /**
- * `server` says whose the server is: the background service every program shares, a private one that ends with Pair, or
+ * `server` says whose the server is: the background service every program shares, a private one that ends with Mini, or
  * a remote one, which is updated where it runs.
  */
 export function createUpdater(input: {
@@ -20,14 +20,14 @@ export function createUpdater(input: {
   state: string
   server: "shared" | "private" | "remote"
 }): Updater {
-  const file = path.join(input.state, "pair", "skipped-updates.json")
+  const file = path.join(input.state, "mini", "skipped-updates.json")
   const skipped = () => readJson<string[]>(file).catch((): string[] => [])
-  // OpenCode's versions are saved bare, as they were before Pair had updates of its own.
-  const key = (release: Release) => (release.program === "Pair" ? `pair:${release.to}` : release.to)
-  const pair = createReleases()
+  // OpenCode's versions are saved bare, as they were before Mini had updates of its own.
+  const key = (release: Release) => (release.program === "Mini" ? `mini:${release.to}` : release.to)
+  const mini = createReleases()
   const remote = input.server === "remote"
   const check = async (server: string) => {
-    const looks = await Promise.allSettled([pair.check(), remote ? undefined : checkOpenCode(server)])
+    const looks = await Promise.allSettled([mini.check(), remote ? undefined : checkOpenCode(server)])
     const found = looks.flatMap((look) => (look.status === "fulfilled" && look.value ? [look.value] : []))
     const failed = looks.find((look) => look.status === "rejected")
     if (failed && !found.length) throw failed.reason
@@ -45,7 +45,7 @@ export function createUpdater(input: {
       await writeJsonAtomic(file, [...(await skipped()), ...releases.map(key)].slice(-100))
     },
     async install(release) {
-      if (release.program === "Pair") return pair.install(release.to)
+      if (release.program === "Mini") return mini.install(release.to)
       await run("opencode", ["upgrade"]).catch((error: Error) => {
         throw new Error(upgradeError(error.message))
       })
@@ -74,7 +74,7 @@ async function checkOpenCode(server: string): Promise<Release | undefined> {
     return { program: "OpenCode", from: server, to: installed, installed: true }
 }
 
-// Leaves the interface responsive, unlike `installedVersion`. Not `Bun.spawn`: it searches the PATH Pair was started
+// Leaves the interface responsive, unlike `installedVersion`. Not `Bun.spawn`: it searches the PATH Mini was started
 // with, and `requireOpenCode` may have added to it.
 const installedRelease = async () => readVersion((await promisify(execFile)("opencode", ["--version"])).stdout)
 

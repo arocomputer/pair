@@ -18,7 +18,7 @@ function request(fields: FormField[]): FormInfo {
   return { id: "frm_1", sessionID: "ses_1", title: "Input", fields: fields as FormInfo["fields"] }
 }
 
-describe("Pair form state", () => {
+describe("Mini form state", () => {
   test("builds every supported answer and preserves owner location", () => {
     const form = request([
       { key: "choice", type: "string", options: [{ value: "fast", label: "Fast" }], default: "fast" },

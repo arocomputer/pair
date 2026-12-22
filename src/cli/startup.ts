@@ -1,4 +1,4 @@
-// Makes sure there is an OpenCode that Pair can use, and offers to install it when there is none.
+// Makes sure there is an OpenCode that Mini can use, and offers to install it when there is none.
 import { spawnSync } from "node:child_process"
 import { homedir } from "node:os"
 import path from "node:path"
@@ -12,10 +12,10 @@ export function installedVersion() {
 
 export const readVersion = (output: string) => output.match(/\d+\.\d+\.\d+\S*/)?.[0]
 
-/** Pair speaks the API that OpenCode 2 introduced. An older `opencode` would start a server Pair can't use. */
+/** Mini speaks the API that OpenCode 2 introduced. An older `opencode` would start a server Mini can't use. */
 export function requireVersion(version = installedVersion()) {
   if (version && Number(version.split(".")[0]) < 2)
-    throw new Error(`Pair needs OpenCode 2 or newer, and you have ${version}. Install the new one with: ${INSTALL}`)
+    throw new Error(`Mini needs OpenCode 2 or newer, and you have ${version}. Install the new one with: ${INSTALL}`)
 }
 
 /** Makes sure `opencode` can be run, offering OpenCode's own installer when it can't. */
@@ -24,7 +24,7 @@ export async function requireOpenCode() {
   // The installer puts it here, and this shell may not have the folder on its PATH yet.
   const folder = path.join(homedir(), ".opencode", "bin")
   if (!Bun.which("opencode", { PATH: folder }) && !(await install()))
-    throw new Error(`Pair needs OpenCode. Install it with: ${INSTALL}`)
+    throw new Error(`Mini needs OpenCode. Install it with: ${INSTALL}`)
   process.env.PATH = [folder, process.env.PATH].filter(Boolean).join(path.delimiter)
   if (!Bun.which("opencode", { PATH: folder })) throw new Error(`OpenCode wasn't installed. Try: ${INSTALL}`)
 }
@@ -34,7 +34,7 @@ async function install() {
   if (!process.stdin.isTTY) return false
   const { confirm, intro, log, outro } = await import("@clack/prompts")
   intro("Install OpenCode")
-  log.info("Pair needs OpenCode for your models, logins and tools.")
+  log.info("Mini needs OpenCode for your models, logins and tools.")
   log.info("The download is about 130 MB, from opencode.ai.")
   if ((await confirm({ message: "Install OpenCode now?" })) !== true) {
     outro("Cancelled")

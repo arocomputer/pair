@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: Security report
-    url: https://github.com/arocomputer/pair/security/advisories/new
+    url: https://github.com/fschrhunt/mini/security/advisories/new
     about: Report vulnerabilities privately; never post credentials in an issue.
   - name: Problems with models, logins or tools
     url: https://github.com/anomalyco/opencode/issues

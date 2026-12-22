@@ -20,9 +20,9 @@ test("the draft is handed over once, and the session's commands don't see it", a
   await using folder = await tmpdir()
   const file = path.join(folder.path, "restart.json")
   await writeFile(file, JSON.stringify({ from: "0.1.0", draft: { text: "half a thought", parts: [] } }))
-  process.env.PAIR_RESTART = file
+  process.env.MINI_RESTART = file
   expect(takeHandoff()).toEqual({ from: "0.1.0", draft: { text: "half a thought", parts: [] } })
-  expect(process.env.PAIR_RESTART).toBeUndefined()
+  expect(process.env.MINI_RESTART).toBeUndefined()
   expect(existsSync(file)).toBe(false)
   expect(takeHandoff()).toBeUndefined()
 })

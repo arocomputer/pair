@@ -1,5 +1,5 @@
 // The state behind `/update`: what the notice and the update box show, and what their buttons do. The steps are
-// OpenCode's: check, install, then ask to restart. One update covers Pair and OpenCode, with one restart at the end.
+// OpenCode's: check, install, then ask to restart. One update covers Mini and OpenCode, with one restart at the end.
 import { setTimeout } from "node:timers/promises"
 import { createSignal } from "solid-js"
 import { createProgress, updatingText, type Progress } from "../component/progress"
@@ -16,7 +16,7 @@ export type UpdateState =
 export type Update = ReturnType<typeof createUpdate>
 
 /**
- * `version` asks the server for the version it runs. `relaunch` ends this Pair and starts the installed one in its
+ * `version` asks the server for the version it runs. `relaunch` ends this Mini and starts the installed one in its
  * place, on the same chat, with the prompt that was being written.
  */
 export function createUpdate(input: {
@@ -88,7 +88,7 @@ export function createUpdate(input: {
         errors.push(`${done.map((release) => `${release.program} ${release.to}`).join(" and ")} is installed.`)
       setState({ type: "failed", message: errors.join("\n") })
     },
-    /** Restarts what was updated: the server first, then Pair with `draft`. */
+    /** Restarts what was updated: the server first, then Mini with `draft`. */
     async restart(draft?: Prompt) {
       const current = state()
       if (!updater || current?.type !== "installed") return
@@ -112,7 +112,7 @@ export function createUpdate(input: {
         } catch (error) {
           return fail(error)
         }
-        // Only what was restarted is done. Pair may still have an update to restart for.
+        // Only what was restarted is done. Mini may still have an update to restart for.
         setNotice(current.releases.filter((release) => release !== server))
         setState(undefined)
       }

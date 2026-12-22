@@ -1,5 +1,5 @@
 #!/bin/sh
-# Packs Pair for this machine as the release publishes it: pair_TAG_OS_ARCH.tar.gz, holding the
+# Packs Mini for this machine as the release publishes it: mini_TAG_OS_ARCH.tar.gz, holding the
 # program and the license. Run it on each system, since OpenTUI installs only its own system's library.
 # CI runs it on every pull request, so a broken package shows up long before a release.
 # usage: scripts/release/package.sh vX.Y.Z OUTPUT_DIRECTORY
@@ -16,17 +16,17 @@ case $(uname -s) in Linux) os=linux ;; Darwin) os=darwin ;; *) fail "no release 
 case $(uname -m) in x86_64 | amd64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; *) fail "no release for $(uname -m)" ;; esac
 
 bun scripts/build.ts
-version=$(./dist/pair --version)
-[ "v$version" = "$tag" ] || fail "this is pair $version, not $tag"
+version=$(./dist/mini --version)
+[ "v$version" = "$tag" ] || fail "this is mini $version, not $tag"
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/pair-package.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/mini-package.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-archive="$out/pair_${tag}_${os}_$arch.tar.gz"
-cp dist/pair LICENSE "$work/"
-tar -C "$work" -czf "$archive" pair LICENSE
+archive="$out/mini_${tag}_${os}_$arch.tar.gz"
+cp dist/mini LICENSE "$work/"
+tar -C "$work" -czf "$archive" mini LICENSE
 
 # Runs what people will unpack, not what was built.
 mkdir "$work/unpacked"
 tar -C "$work/unpacked" -xzf "$archive"
-[ "$("$work/unpacked/pair" --version)" = "$version" ] || fail "$archive does not start"
+[ "$("$work/unpacked/mini" --version)" = "$version" ] || fail "$archive does not start"
 printf '%s\n' "$archive"

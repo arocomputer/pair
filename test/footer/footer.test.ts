@@ -182,7 +182,7 @@ async function screen(app: Awaited<ReturnType<typeof setup>>) {
   return app.captureCharFrame()
 }
 
-test("Pair reports pending work and blockers until the footer is destroyed", async () => {
+test("Mini reports pending work and blockers until the footer is destroyed", async () => {
   const app = await setup({ capture: true })
   try {
     await app.renderOnce()

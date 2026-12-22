@@ -12,7 +12,7 @@ type Info = typeof Info.Type
 const decode = Schema.decodeUnknownOption(Info)
 
 /**
- * OpenCode's `cli.json`, which Pair shares so themes and keys are the same in both. `update` changes only the edited
+ * OpenCode's `cli.json`, which Mini shares so themes and keys are the same in both. `update` changes only the edited
  * values, keeps comments, and takes the same lock as OpenCode.
  */
 export function openConfig(paths: { config: string; state: string }) {

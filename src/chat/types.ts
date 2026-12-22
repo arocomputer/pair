@@ -1,4 +1,4 @@
-// The words Pair's modules share.
+// The words Mini's modules share.
 //
 // The screen has two parts: the transcript, which can't change once printed, and the footer below it, which can. Server
 // events become StreamCommits for the first and FooterEvents for the second. `footer.ts` applies both in order.
@@ -79,7 +79,7 @@ export type QueuedPrompt = {
   prompt: Prompt
   delivery: Delivery
   skills?: ReadonlyArray<{ id: string; name: string }>
-  /** Still inside Pair, so it can be taken back but not steered. */
+  /** Still inside Mini, so it can be taken back but not steered. */
   waiting?: true
 }
 
@@ -172,13 +172,13 @@ export type FooterState = {
 export type FooterPatch = Partial<FooterState>
 
 /** A newer version of one of the two programs. An `installed` one only needs a restart. */
-export type Release = { program: "Pair" | "OpenCode"; from: string; to: string; installed: boolean }
+export type Release = { program: "Mini" | "OpenCode"; from: string; to: string; installed: boolean }
 
-/** Finds and installs updates to Pair and OpenCode. */
+/** Finds and installs updates to Mini and OpenCode. */
 export type Updater = {
-  /** The server is someone else's, so only Pair can be updated from here. */
+  /** The server is someone else's, so only Mini can be updated from here. */
   remote: boolean
-  /** What is newer than this Pair and the server, given the version the server runs. */
+  /** What is newer than this Mini and the server, given the version the server runs. */
   check(server: string): Promise<Release[]>
   /** The same, without skipped versions, and nothing when update checks are turned off. */
   notice(server: string): Promise<Release[]>
@@ -186,11 +186,11 @@ export type Updater = {
   skip(releases: Release[]): Promise<void>
   /** Installs a release and returns the version now installed. */
   install(release: Release): Promise<string | undefined>
-  /** Restarts the server on the installed version. Left out when the server ends with Pair, which then restarts. */
+  /** Restarts the server on the installed version. Left out when the server ends with Mini, which then restarts. */
   restart?(onStart: () => void): Promise<void>
 }
 
-/** What a Pair that restarts itself opens again. */
+/** What a Mini that restarts itself opens again. */
 export type Restart = Pick<Launch, "model" | "variant" | "agent"> & { sessionID?: string; draft?: Prompt }
 
 export type TurnSummary = {
@@ -322,7 +322,7 @@ export type FooterSubagentState = {
 // transport both emit these to update footer state without reaching into
 // internal signals directly.
 export type FooterEvent =
-  // The chat a restarted Pair took over is loaded. The terminal has it already.
+  // The chat a restarted Mini took over is loaded. The terminal has it already.
   | { type: "restored" }
   | {
       type: "history"
@@ -352,7 +352,7 @@ export type FooterEvent =
       prompts: QueuedPrompt[]
     }
   | {
-      /** What was sent but waits inside Pair, such as a prompt during a `!` command. The server does not know it. */
+      /** What was sent but waits inside Mini, such as a prompt during a `!` command. The server does not know it. */
       type: "waiting.prompts"
       prompts: QueuedPrompt[]
     }
@@ -422,7 +422,7 @@ export type Settings = {
   splash: "show" | "hide"
   work_spinner: Config.WorkSpinner
   mono: boolean
-  /** The chat on a screen of Pair's own. Off prints it into the terminal, above the prompt. Read once, at the start. */
+  /** The chat on a screen of Mini's own. Off prints it into the terminal, above the prompt. Read once, at the start. */
   fullscreen: boolean
 }
 

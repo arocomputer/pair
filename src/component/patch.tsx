@@ -21,7 +21,7 @@ export interface PatchDiffRef {
   readonly hunks: () => readonly (DiffRenderable | BoxRenderable)[]
 }
 
-// Smaller patches render fine as a single DiffRenderable; only split files large enough to stall Pair.
+// Smaller patches render fine as a single DiffRenderable; only split files large enough to stall Mini.
 const VIRTUAL_MIN_LINES = 3000
 const VIRTUAL_CHUNK_LINES = 128
 

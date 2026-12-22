@@ -1,18 +1,18 @@
 #!/bin/sh
-# Installs pair from its GitHub release: the archive for this computer, checked against the
-# release's checksums, into ~/.local/bin (or $PAIR_INSTALL_DIR). Run it again to update.
+# Installs mini from its GitHub release: the archive for this computer, checked against the
+# release's checksums, into ~/.local/bin (or $MINI_INSTALL_DIR). Run it again to update.
 #
 #   sh install.sh
 #   sh install.sh --version v0.1.0 --dir ~/bin
 #
-# $PAIR_RELEASES replaces https://github.com/arocomputer/pair/releases, for testing.
+# $MINI_RELEASES replaces https://github.com/fschrhunt/mini/releases, for testing.
 set -eu
 
-releases=${PAIR_RELEASES:-https://github.com/arocomputer/pair/releases}
-dir=${PAIR_INSTALL_DIR:-$HOME/.local/bin}
-version=${PAIR_VERSION:-}
+releases=${MINI_RELEASES:-https://github.com/fschrhunt/mini/releases}
+dir=${MINI_INSTALL_DIR:-$HOME/.local/bin}
+version=${MINI_VERSION:-}
 
-fail() { echo "pair install: $*" >&2; exit 1; }
+fail() { echo "mini install: $*" >&2; exit 1; }
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -22,17 +22,17 @@ while [ $# -gt 0 ]; do
     --dir=*) dir=${1#--dir=}; shift ;;
     -h|--help)
       cat <<'HELP'
-Install pair on macOS or Linux from a checksum-verified GitHub release.
+Install mini on macOS or Linux from a checksum-verified GitHub release.
 
 Usage
   sh install.sh [options]
 
 Options
-  --version vX.Y.Z   Install a specific release (default: latest, or PAIR_VERSION)
-  --dir DIR          Installation folder (default: ~/.local/bin, or PAIR_INSTALL_DIR)
+  --version vX.Y.Z   Install a specific release (default: latest, or MINI_VERSION)
+  --dir DIR          Installation folder (default: ~/.local/bin, or MINI_INSTALL_DIR)
   -h, --help         Show this help without installing anything
 
-Run the installer again to update. Then run pair in a project.
+Run the installer again to update. Then run mini in a project.
 HELP
       exit 0 ;;
     *) fail "unknown option $1; options: --version vX.Y.Z, --dir DIR" ;;
@@ -42,12 +42,12 @@ done
 case $(uname -s) in
   Darwin) os=darwin ;;
   Linux) os=linux ;;
-  *) fail "pair runs on macOS and Linux; this is $(uname -s)" ;;
+  *) fail "mini runs on macOS and Linux; this is $(uname -s)" ;;
 esac
 case $(uname -m) in
   arm64|aarch64) arch=arm64 ;;
   x86_64|amd64) arch=amd64 ;;
-  *) fail "pair is built for arm64 and x86_64; this is $(uname -m)" ;;
+  *) fail "mini is built for arm64 and x86_64; this is $(uname -m)" ;;
 esac
 
 fetch() { # fetch URL FILE
@@ -71,15 +71,15 @@ case $version in
   *) fail "could not tell the latest version from $releases (got \"$version\")" ;;
 esac
 
-if [ -L "$dir/pair" ]; then
-  fail "$dir/pair belongs to a package manager; update it there, or choose another folder with --dir"
+if [ -L "$dir/mini" ]; then
+  fail "$dir/mini belongs to a package manager; update it there, or choose another folder with --dir"
 fi
 
-archive="pair_${version}_${os}_${arch}.tar.gz"
-work=$(mktemp -d "${TMPDIR:-/tmp}/pair-install.XXXXXX")
+archive="mini_${version}_${os}_${arch}.tar.gz"
+work=$(mktemp -d "${TMPDIR:-/tmp}/mini-install.XXXXXX")
 trap 'rm -rf "$work"' EXIT INT TERM
 
-echo "Installing pair $version for $os/$arch"
+echo "Installing mini $version for $os/$arch"
 fetch "$releases/download/$version/$archive" "$work/$archive" || fail "could not download $archive"
 fetch "$releases/download/$version/checksums.txt" "$work/checksums.txt" || fail "could not download checksums.txt"
 
@@ -90,21 +90,21 @@ if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
   fail "checksum mismatch for $archive; refusing to install"
 fi
 
-tar -xzf "$work/$archive" -C "$work" pair
-if [ ! -f "$work/pair" ] || [ -L "$work/pair" ]; then fail "$archive has no pair"; fi
-got=$("$work/pair" --version 2>/dev/null || true)
+tar -xzf "$work/$archive" -C "$work" mini
+if [ ! -f "$work/mini" ] || [ -L "$work/mini" ]; then fail "$archive has no mini"; fi
+got=$("$work/mini" --version 2>/dev/null || true)
 [ "$got" = "${version#v}" ] || fail "$archive says it is \"$got\", not $version"
 
 mkdir -p "$dir"
-cp "$work/pair" "$dir/.pair.next"
-chmod 755 "$dir/.pair.next"
-mv -f "$dir/.pair.next" "$dir/pair"
-echo "Installed $dir/pair"
+cp "$work/mini" "$dir/.mini.next"
+chmod 755 "$dir/.mini.next"
+mv -f "$dir/.mini.next" "$dir/mini"
+echo "Installed $dir/mini"
 
 case ":$PATH:" in
   *":$dir:"*) ;;
   *) echo "Add $dir to your PATH, for example in ~/.zshrc or ~/.bashrc:"
      echo "  export PATH=\"$dir:\$PATH\"" ;;
 esac
-command -v opencode >/dev/null 2>&1 || echo "Pair needs OpenCode; it offers to install it the first time you run it."
-echo "Next: run pair in a project"
+command -v opencode >/dev/null 2>&1 || echo "Mini needs OpenCode; it offers to install it the first time you run it."
+echo "Next: run mini in a project"
