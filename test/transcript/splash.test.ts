@@ -86,7 +86,7 @@ test.each([false, true])("entry skips abbreviated paths that are longer than the
 test.each([false, true])("the exit text keeps the whole resume command on one line (mono=%s)", (mono) => {
   const text = exitText({ title: "Review mini layout", session_id: sessionID, theme, mono })
   const plain = text.replace(/\x1b\[[0-9;]*m/g, "")
-  expect(plain.split("\n").some((row) => row.endsWith(`Continue pair -s ${sessionID}`))).toBe(true)
+  expect(plain.split("\n").some((row) => row.endsWith(`Continue mini -s ${sessionID}`))).toBe(true)
   expect(plain).toContain("Session  Review mini layout")
   if (mono) expect(text).not.toMatch(/[^\n\x20-\x7e]/)
 })
@@ -94,13 +94,13 @@ test.each([false, true])("the exit text keeps the whole resume command on one li
 test("the exit text leaves the session out when asked", () => {
   const text = exitText({ title: "Review mini layout", session_id: sessionID, theme, mono: true, showSession: false })
   expect(text).not.toContain("Review mini layout")
-  expect(text).toContain(`pair -s ${sessionID}`)
+  expect(text).toContain(`mini -s ${sessionID}`)
 })
 
 test("the exit text paints in the colours the theme means: default, palette or exact", () => {
   const text = exitText({ title: "Review mini layout", session_id: sessionID, theme })
   // The command in the terminal's own foreground, the labels in palette colour 8, the logo's shadow in its background.
-  expect(text).toContain(`\x1b[1;39mpair -s ${sessionID}`)
+  expect(text).toContain(`\x1b[1;39mmini -s ${sessionID}`)
   expect(text).toContain("\x1b[38;5;8mContinue ")
   expect(text).toContain(";49m")
 })

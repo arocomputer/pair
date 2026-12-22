@@ -102,7 +102,7 @@ const COMMANDS = {
   settings: "configure Mini transcript output",
   status: "show agent, model and context usage",
   thinking: "switch model variant",
-  update: "update Pair and OpenCode",
+  update: "update Mini and OpenCode",
 }
 
 export type PromptCommand = keyof typeof COMMANDS

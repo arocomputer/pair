@@ -1,4 +1,4 @@
-// The banners: the one the chat starts with, and the one Pair prints on the terminal's own screen when it closes.
+// The banners: the one the chat starts with, and the one Mini prints on the terminal's own screen when it closes.
 import { parseColor, type ColorInput } from "@opentui/core"
 import { Locale } from "../base/locale"
 import { stringWidth } from "../base/width"
@@ -116,7 +116,7 @@ function logo(row: string, color: ColorInput, shadow: ColorInput, mono?: boolean
 }
 
 /**
- * What Pair prints on the terminal's own screen when it closes: the session and the command that continues it. It is
+ * What Mini prints on the terminal's own screen when it closes: the session and the command that continues it. It is
  * plain text, so the terminal wraps and keeps it like any other output.
  */
 export function exitText(input: SplashWriterInput): string {
@@ -128,7 +128,7 @@ export function exitText(input: SplashWriterInput): string {
       ? ""
       : paint("Session  ", theme.left, input) + paint(meta.title, theme.right, { ...input, bold: true })
   const command =
-    paint("Continue ", theme.left, input) + paint(`pair -s ${meta.session_id}`, theme.right, { ...input, bold: true })
+    paint("Continue ", theme.left, input) + paint(`mini -s ${meta.session_id}`, theme.right, { ...input, bold: true })
   const text = [session, command]
   const rows = logoRows.map((row, index) =>
     [logo(row, theme.left, theme.leftShadow, input.mono), text[index]].filter(Boolean).join("  "),

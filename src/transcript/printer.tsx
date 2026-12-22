@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/solid */
-// Print the chat into the terminal, above the footer, for when Pair does not take the whole screen.
+// Print the chat into the terminal, above the footer, for when Mini does not take the whole screen.
 //
-// A row that is in the terminal's history is the terminal's: it scrolls, selects and rewraps it, and Pair cannot draw it
+// A row that is in the terminal's history is the terminal's: it scrolls, selects and rewraps it, and Mini cannot draw it
 // again. So an entry is printed once it is whole. A reply that is still being written prints the blocks that will not
 // change, and `live` says how many rows are left for the footer to draw until they are. When the terminal gets a new
 // width the footer clears it and `reset()` prints the chat again, since rows the terminal rewrapped fit nothing.

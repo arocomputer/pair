@@ -3,8 +3,8 @@
 You need Git, [OpenCode](https://opencode.ai), ShellCheck and the Bun version in `.bun-version`.
 
 ```sh
-git clone https://github.com/arocomputer/pair.git
-cd pair
+git clone https://github.com/fschrhunt/mini.git
+cd mini
 git switch -c fix/short-description
 ./x setup
 ./x check

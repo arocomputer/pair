@@ -1,5 +1,5 @@
 /** @jsxImportSource @opentui/solid */
-// The chat, as Pair holds it, drawn into the screen Pair owns.
+// The chat, as Mini holds it, drawn into the screen Mini owns.
 //
 // `Transcript` turns the stream's commits into entries: a reply grows one entry while it streams, and everything else
 // arrives whole. `TranscriptView` lays out only the entries on screen and about a screen above and below it, so a
@@ -199,7 +199,7 @@ export function itemText(item: Item): string {
 }
 
 /**
- * The chat as plain text in its colours, for the terminal's own screen when Pair closes: there the terminal wraps and
+ * The chat as plain text in its colours, for the terminal's own screen when Mini closes: there the terminal wraps and
  * keeps it like any other output. Replies print as the Markdown they were written in, tool calls as their rows.
  */
 export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean): string {

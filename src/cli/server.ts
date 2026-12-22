@@ -1,4 +1,4 @@
-// Find or start the OpenCode server that Pair talks to.
+// Find or start the OpenCode server that Mini talks to.
 import { Service, type Endpoint } from "@opencode/client/service"
 import { spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
@@ -13,8 +13,8 @@ export type Connection = {
 }
 
 /**
- * Connects to OpenCode's server: the one at `url`, a private one that ends with Pair, or by default the background
- * service that the user's `opencode` shares. Pair never replaces a running service, whatever its version.
+ * Connects to OpenCode's server: the one at `url`, a private one that ends with Mini, or by default the background
+ * service that the user's `opencode` shares. Mini never replaces a running service, whatever its version.
  */
 export async function connect(input: { url?: string; standalone: boolean }): Promise<Connection> {
   if (input.url && input.standalone) throw new Error("--server and --standalone cannot be combined")
@@ -58,7 +58,7 @@ async function standalone(): Promise<Connection> {
 
 async function startPrivate() {
   const password = randomBytes(32).toString("base64url")
-  // The server ends when this pipe closes, so it cannot outlive Pair even if Pair is killed.
+  // The server ends when this pipe closes, so it cannot outlive Mini even if Mini is killed.
   const child = spawn("opencode", ["serve", "--stdio", "--port", "0"], {
     env: { ...process.env, OPENCODE_PASSWORD: password },
     stdio: ["pipe", "pipe", "ignore"],

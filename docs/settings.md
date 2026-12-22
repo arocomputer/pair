@@ -1,7 +1,7 @@
 # Settings
 
-Pair keeps its settings in OpenCode's `cli.json`, in OpenCode's settings folder (`~/.config/opencode` unless you moved
-it). Themes and key bindings in that file apply to both programs. When Pair saves a setting it changes only that value
+Mini keeps its settings in OpenCode's `cli.json`, in OpenCode's settings folder (`~/.config/opencode` unless you moved
+it). Themes and key bindings in that file apply to both programs. When Mini saves a setting it changes only that value
 and keeps your comments.
 
 ## How much the chat shows
@@ -21,19 +21,19 @@ Quiet still shows changed files and failures.
 By default the chat prints into your terminal, above the prompt. It is your terminal's from then on: you scroll, select
 and search it the way you do any other output, and it is still there after you quit.
 
-Full screen gives Pair a screen of its own. Pair then scrolls the chat, copies what you drag over, and finds text with
-ctrl+x f. Turn it on with Full screen in `/settings`, or for one run with `pair --fullscreen`. A change in `/settings`
-applies the next time you start Pair.
+Full screen gives Mini a screen of its own. Mini then scrolls the chat, copies what you drag over, and finds text with
+ctrl+x f. Turn it on with Full screen in `/settings`, or for one run with `mini --fullscreen`. A change in `/settings`
+applies the next time you start Mini.
 
 The two differ most when you resize the window:
 
 - **Full screen** follows the window as you drag it.
 - **Printed into the terminal**, the chat is printed again at the new width once you stop dragging. That clears the
-  terminal's history, including what was there before Pair started.
+  terminal's history, including what was there before Mini started.
 
 ## The `mini` block
 
-OpenCode named these settings for its mini mode, and Pair reads the same block.
+OpenCode named these settings for its mini mode, and Mini reads the same block.
 
 ```json
 {
@@ -59,18 +59,18 @@ OpenCode named these settings for its mini mode, and Pair reads the same block.
 | `shell_output` | `show`, `hide`   | The raw output of commands the model runs                            |
 | `turn_summary` | `show`, `hide`   | The line under a finished turn: agent, model and how long it took    |
 | `footer`       | `show`, `hide`   | Activity, model and context details in the status line. Updates show either way |
-| `splash`       | `show`, `hide`   | The banners when a chat starts and when Pair closes                  |
+| `splash`       | `show`, `hide`   | The banners when a chat starts and when Mini closes                  |
 | `work_spinner` | a spinner's name | The animation while the model works                                  |
 | `mono`         | `true`, `false`  | Plain ASCII with no colour                                           |
-| `fullscreen`   | `true`, `false`  | Draw the chat on a screen of Pair's own. This one is Pair's alone    |
+| `fullscreen`   | `true`, `false`  | Draw the chat on a screen of Mini's own. OpenCode's own Mini skips it |
 | `replay`       | `true`, `false`  | Restore the chat's history on resume                                 |
 | `replay_limit` | a number         | How many of the newest messages to restore                           |
 
 `splash`, `work_spinner`, `mono`, `replay` and `replay_limit` are not in `/settings`. Set them in the file; they apply
-the next time you start Pair.
+the next time you start Mini.
 
 ## Themes and keys
 
-Pair uses the theme named in `cli.json`, and themes you've written in the `themes` folder beside it. With no theme
+Mini uses the theme named in `cli.json`, and themes you've written in the `themes` folder beside it. With no theme
 set, it takes your terminal's own colours. Key bindings are under `keybinds` in the same file; the names are
 OpenCode's.

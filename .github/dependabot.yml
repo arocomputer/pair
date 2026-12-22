@@ -1,6 +1,5 @@
 version: 2
-# Every update, across ecosystems, arrives in one pull request a week; the
-# updates workflow titles it by what it updates.
+# Every update, across ecosystems, arrives in one pull request a week.
 multi-ecosystem-groups:
   dependencies:
     open-pull-requests-limit: 1

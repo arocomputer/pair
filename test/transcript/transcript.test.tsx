@@ -1,5 +1,5 @@
 /** @jsxImportSource @opentui/solid */
-// The chat Pair holds and draws: how commits become entries, and how the view follows, scrolls and resizes.
+// The chat Mini holds and draws: how commits become entries, and how the view follows, scrolls and resizes.
 import { expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
 import type { Renderable } from "@opentui/core"

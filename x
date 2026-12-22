@@ -1,5 +1,5 @@
 #!/bin/sh
-# Every command for working on Pair, here and in CI. ./x help lists them.
+# Every command for working on Mini, here and in CI. ./x help lists them.
 set -eu
 cd "$(dirname "$0")"
 
@@ -18,7 +18,7 @@ Usage: ./x <command>
   shell          ShellCheck on every script
   workflows      actionlint on the GitHub workflows
   audit          known vulnerabilities in the dependencies (network)
-  build          build dist/pair for this machine, and start it once
+  build          build dist/mini for this machine, and start it once
   release vX.Y.Z open the pull request that releases a version (GitHub)
   help           show this list
 
@@ -50,7 +50,7 @@ case "$command" in
     audit) bun audit ;;
     build)
         bun scripts/build.ts
-        ./dist/pair --version
+        ./dist/mini --version
         ;;
     # Publishes nothing; .github/operations.md has the steps that follow.
     release) gh workflow run release.yml --ref dev -f tag="${1:?usage: ./x release vX.Y.Z}" ;;

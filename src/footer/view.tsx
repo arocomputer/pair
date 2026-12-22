@@ -139,7 +139,7 @@ type FooterLayoutProps = {
   onCopy?: (target: CopyTarget) => void
   onQueuedPromptAction?: (action: QueuedPromptAction, inboxID: string) => Promise<void>
   onEditorOpen: (input: { value: string }) => Promise<string | undefined>
-  /** What the prompt starts with: the draft of the Pair that restarted. */
+  /** What the prompt starts with: the draft of the Mini that restarted. */
   draft?: Prompt
   onInputClear: () => void
   onExitRequest?: () => boolean
@@ -153,7 +153,7 @@ type FooterLayoutProps = {
   onModelMenu?: () => void
   /** Makes a model a favorite, or no longer one. */
   onFavorite?: (model: PreferredModel) => void
-  /** The chat on a screen of Pair's own. Otherwise only the footer is drawn, and `printing` is the reply being written. */
+  /** The chat on a screen of Mini's own. Otherwise only the footer is drawn, and `printing` is the reply being written. */
   fullscreen: boolean
   printing?: Accessor<Live | undefined>
   /** Whether an entry that is whole waits to be printed. */

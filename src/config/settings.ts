@@ -1,4 +1,4 @@
-// The settings in `cli.json` and their defaults. OpenCode shares the file, so every name here is theirs, and settings Pair
+// The settings in `cli.json` and their defaults. OpenCode shares the file, so every name here is theirs, and settings Mini
 // doesn't use stay valid.
 export * as Config from "./settings"
 
@@ -229,9 +229,9 @@ export const Info = Schema.Struct({
       mono: Schema.optional(Schema.Boolean).annotate({
         description: "Use monochrome ASCII output",
       }),
-      // Pair's own. OpenCode reads past it.
+      // Mini's own. OpenCode reads past it.
       fullscreen: Schema.optional(Schema.Boolean).annotate({
-        description: "Draw the chat on a screen of Pair's own, instead of printing it into the terminal",
+        description: "Draw the chat on a screen of Mini's own, instead of printing it into the terminal",
       }),
       replay: Schema.optional(Schema.Boolean).annotate({
         description: "Restore session history on resume and terminal resize",

@@ -1,6 +1,6 @@
 # What comes from OpenCode
 
-Pair started from [anomalyco/opencode](https://github.com/anomalyco/opencode) at
+Mini started from [anomalyco/opencode](https://github.com/anomalyco/opencode) at
 `2734b242417684675af2cfb7a8731ea4f1fcd151`:
 
 | Here                                              | There                                      |
@@ -21,8 +21,8 @@ Ported later, from `97df9afd65eb2dce85f3ebb666d13addb7cf764b`:
 | `src/chat/update.ts`          | `packages/tui/src/context/update-notification.tsx`              |
 | `src/chat/copy.ts`            | `packages/tui/src/routes/session/index.tsx` (`messages.copy`)   |
 
-Since then Pair has its own names, and the code it never ran is gone. Their patches no longer apply, so read what changed
-and bring over what Pair needs by hand:
+Since then Mini has its own names, and the code it never ran is gone. Their patches no longer apply, so read what changed
+and bring over what Mini needs by hand:
 
 ```sh
 git -C ../opencode diff 2734b242417684675af2cfb7a8731ea4f1fcd151 origin/dev -- packages/tui/src/mini
@@ -43,5 +43,5 @@ Finding a file or name from there:
 
 After bringing changes over, update the commits above. Keep the `@opencode/*` packages on one version.
 
-`overrides` in `package.json` holds fixed versions of packages that `@opencode/util` pulls in. Pair never loads them; they
+`overrides` in `package.json` holds fixed versions of packages that `@opencode/util` pulls in. Mini never loads them; they
 are there so `./x audit` passes. Drop each one once OpenCode's own version is fixed.

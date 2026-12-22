@@ -1,4 +1,4 @@
-# Pair
+# Mini
 
 A terminal interface for OpenCode. It is a client: models, tools and sessions belong to the `opencode` server.
 
@@ -8,7 +8,7 @@ A terminal interface for OpenCode. It is a client: models, tools and sessions be
 ./x test test/cli             # one area
 ./x run -c                    # run this checkout, from this folder
 ./x demo                      # play a made-up session in this checkout
-./x build                     # dist/pair
+./x build                     # dist/mini
 ```
 
 `./x help` lists the rest. CI runs the same commands.
@@ -18,7 +18,7 @@ A terminal interface for OpenCode. It is a client: models, tools and sessions be
   [The source map](src/README.md) says what each holds; start reading at `src/runtime/runtime.ts`.
 - `test/` has the same folders, and `test/rules.test.ts` checks the layers, the names and the opening comments.
 - Most of it started as OpenCode's code; `UPSTREAM.md` says how to bring over their changes.
-- Pair must never stop or replace a running OpenCode service.
+- Mini must never stop or replace a running OpenCode service.
 - `cli.json` is shared with OpenCode. Change only the values the user changed.
 - Fewest moving parts. One focused test per behaviour, and no real model or network in tests.
 - A change people will notice gets a `CHANGELOG.md` bullet under `## Unreleased`.
@@ -36,8 +36,8 @@ A terminal interface for OpenCode. It is a client: models, tools and sessions be
 - Name things for what they are, without the program's name: `Prompt`, not `MiniPrompt`. Let the file say the rest.
 - Keep names that are OpenCode's contract: `cli.json` settings, key binding ids, API fields.
 - Open each file with a comment on what it's for, in plain words. Comment a function when its name doesn't say it all.
-- On screen Pair is OpenCode's Mini: its name, mark (`src/base/logo.ts`), terminal title and wording. Say "Pair" only
-  where the two must be told apart: the `pair` command, its help and errors, and which of them has an update.
+- On screen this looks like OpenCode's own Mini: its name, mark (`src/base/logo.ts`), terminal title and wording. In text
+  that could mean either, call theirs "OpenCode's Mini".
 
 ## Design
 

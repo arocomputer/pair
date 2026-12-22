@@ -9,7 +9,7 @@ import {
 } from "../../src/chat/verbosity"
 import { changed } from "../fixture/settings"
 
-test("default Pair settings match the default verbosity preset", () => {
+test("default Mini settings match the default verbosity preset", () => {
   expect(matchVerbosity(resolveSettings())).toBe("default")
 })
 

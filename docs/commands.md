@@ -1,9 +1,9 @@
 # Commands and keys
 
-## The `pair` command
+## The `mini` command
 
 ```text
-pair [options]
+mini [options]
 
   -c, --continue            continue the last session
   -s, --session ID          continue a session, or create it with this ID
@@ -11,19 +11,19 @@ pair [options]
   -m, --model MODEL         model to use, as provider/model
       --agent NAME          agent to use
   -p, --prompt TEXT         first prompt
-      --fullscreen          draw the chat on a screen of Pair's own; --no-fullscreen prints it into the terminal
+      --fullscreen          draw the chat on a screen of Mini's own; --no-fullscreen prints it into the terminal
       --no-replay           do not restore history on resume
       --replay-limit N      restore only the newest N messages (default: 200)
       --server URL          connect to this server; its password is read from OPENCODE_PASSWORD
-      --standalone          use a private server that ends with Pair
+      --standalone          use a private server that ends with Mini
   -v, --version             print the version
   -h, --help                print this help
 ```
 
-Text piped to `pair` becomes part of the first prompt.
+Text piped to `mini` becomes part of the first prompt.
 
-Without `--server` or `--standalone`, Pair uses the background service your `opencode` shares, and starts it if
-needed. Pair never stops or replaces a service that is already running.
+Without `--server` or `--standalone`, Mini uses the background service your `opencode` shares, and starts it if
+needed. Mini never stops or replaces a service that is already running.
 
 ## Slash commands
 
@@ -38,8 +38,8 @@ needed. Pair never stops or replaces a service that is already running.
 | `/copy`                 | Copy the last reply, as it was written                   |
 | `/editor`               | Write the prompt in your `$VISUAL` or `$EDITOR`          |
 | `/settings`             | Choose how much the chat shows                           |
-| `/update`               | Update Pair and OpenCode, then restart in the same chat  |
-| `/exit`                 | Close Pair. `/quit` and `/q` do too                      |
+| `/update`               | Update Mini and OpenCode, then restart in the same chat  |
+| `/exit`                 | Close Mini. `/quit` and `/q` do too                      |
 
 Commands you've added to OpenCode show in the same list.
 
@@ -62,9 +62,9 @@ These are the defaults. They come from OpenCode's `cli.json`, so a key you chang
 | ctrl+x e                | Write the prompt in your editor                                     |
 | ctrl+f, in the model menu | Make a model a favorite, or no longer one                         |
 | ctrl+l                  | Clear the screen                                                    |
-| ctrl+c, ctrl+d          | Close Pair                                                          |
+| ctrl+c, ctrl+d          | Close Mini                                                          |
 
-In [full screen](settings.md#where-the-chat-goes) Pair scrolls the chat itself, so it has these too:
+In [full screen](settings.md#where-the-chat-goes) Mini scrolls the chat itself, so it has these too:
 
 | Key                     | What it does                                                        |
 | ----------------------- | ------------------------------------------------------------------- |

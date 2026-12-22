@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { dependencies } from "../package.json"
 import theme from "../node_modules/@opencode/theme/package.json"
 
-// A second copy of either breaks Pair: one copy's values are not recognised by the other.
+// A second copy of either breaks Mini: one copy's values are not recognised by the other.
 test("OpenTUI and Effect are the versions OpenCode's packages need", () => {
   expect({
     "@opentui/core": dependencies["@opentui/core"],

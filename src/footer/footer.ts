@@ -1,5 +1,5 @@
-// The screen Pair owns: the transcript above, and below it the prompt, its menus and the status line. When the chat
-// prints into the terminal instead, Pair owns only the rows under it: what is still being written, then the same footer.
+// The screen Mini owns: the transcript above, and below it the prompt, its menus and the status line. When the chat
+// prints into the terminal instead, Mini owns only the rows under it: what is still being written, then the same footer.
 //
 // `append()` queues transcript entries and adds them in order. `event()` updates what the footer shows. `close()` adds
 // what is queued and tells the prompt queue to stop; `destroy()` also lets go of the terminal.
@@ -71,9 +71,9 @@ type FooterOptions = {
   // The banner the chat starts with, drawn at once, or after `startup` animates it.
   splash?: { version: string; detail: string }
   startup?: { version: string; detail: string }
-  /** This Pair took over from one that restarted: the chat is in the terminal, and `draft` was being written. */
+  /** This Mini took over from one that restarted: the chat is in the terminal, and `draft` was being written. */
   restored?: { draft?: Prompt; notice?: string }
-  /** The chat on a screen of Pair's own. Otherwise it prints into the terminal, and the footer is all Pair draws. */
+  /** The chat on a screen of Mini's own. Otherwise it prints into the terminal, and the footer is all Mini draws. */
   fullscreen: boolean
   agent: string | undefined
   modelLabel: string
@@ -174,7 +174,7 @@ export class Footer implements FooterApi {
   // Microtask-coalesced commit queue. Flushed on next microtask or on close/destroy.
   private queue: StreamCommit[] = []
   private transcript: Transcript
-  // Prints the transcript into the terminal when Pair is not full screen.
+  // Prints the transcript into the terminal when Mini is not full screen.
   private printer: Printer | undefined
   // Rows the footer draws above the prompt then: the end of a reply being written, and the calls that are running.
   private tail = 0
@@ -776,7 +776,7 @@ export class Footer implements FooterApi {
     if (splash) this.transcript.splash(splash)
   }
 
-  /** The chat as text, to print on the terminal's own screen once Pair has left it. */
+  /** The chat as text, to print on the terminal's own screen once Mini has left it. */
   public chatText(): string {
     // Printed as it went.
     if (this.printer) return ""

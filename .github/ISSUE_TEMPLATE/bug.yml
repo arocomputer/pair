@@ -23,8 +23,8 @@ body:
     id: versions
     attributes:
       label: Versions and terminal
-      description: The output of `pair --version` and `opencode --version`, and your terminal.
-      placeholder: pair 0.1.0, opencode 2.6.6, Ghostty in tmux
+      description: The output of `mini --version` and `opencode --version`, and your terminal.
+      placeholder: mini 0.1.0, opencode 2.6.6, Ghostty in tmux
     validations:
       required: true
   - type: dropdown
@@ -34,13 +34,3 @@ body:
       options:
         - macOS
         - Linux
-  - type: dropdown
-    id: area
-    attributes:
-      label: Area
-      description: The part this is about, if you know. It labels the issue.
-      options:
-        - cli
-        - transcript
-        - prompt
-        - theme

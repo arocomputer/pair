@@ -1,7 +1,7 @@
 // Follow the subagents of the current session: a tab for each, and the transcript of the one that is open.
 //
-// They are found in stored tool results, the session list and the list of running sessions when Pair connects, and in live
-// events after that. A transcript is rebuilt from stored messages when it opens or Pair reconnects, then follows live text.
+// They are found in stored tool results, the session list and the list of running sessions when Mini connects, and in live
+// events after that. A transcript is rebuilt from stored messages when it opens or Mini reconnects, then follows live text.
 import type {
   EventSubscribeOutput,
   OpenCodeClient,
@@ -163,7 +163,7 @@ export function createSubagentTracker(input: SubagentTrackerInput): SubagentTrac
   // can be joined with the call's input metadata.
   const pendingCalls = new Map<string, Record<string, unknown>>()
   // Recently resolved non-family sessions. Retention is bounded so unrelated
-  // process activity cannot grow tracker state for the lifetime of Pair.
+  // process activity cannot grow tracker state for the lifetime of Mini.
   const checked = new Set<string>()
   // Foreign events buffered while a session.get discovery is in flight, so a
   // fast child (including its settled event) is not lost mid-discovery.

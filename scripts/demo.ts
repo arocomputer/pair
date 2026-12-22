@@ -1,9 +1,9 @@
-// `./x demo`: the real Pair, in your terminal and with your look, on a session nobody pays for.
+// `./x demo`: the real Mini, in your terminal and with your look, on a session nobody pays for.
 //
-// Everything on screen is Pair, OpenCode's server and OpenCode's own tools. Only the model is a stand-in: it sends the
-// steps below, with the pauses a model has. Its commands and edits run for real, on a copy of Pair in a temporary
+// Everything on screen is Mini, OpenCode's server and OpenCode's own tools. Only the model is a stand-in: it sends the
+// steps below, with the pauses a model has. Its commands and edits run for real, on a copy of Mini in a temporary
 // folder with its own home, so nothing reaches your accounts, sessions or checkout. Each prompt you send plays the next
-// turn, whatever it says. Arguments go to Pair, and `-m demo/writer` edits with other tools; PAIR_BIN runs a built one instead of this checkout.
+// turn, whatever it says. Arguments go to Mini, and `-m demo/writer` edits with other tools; MINI_BIN runs a built one instead of this checkout.
 import { $ } from "bun"
 import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
@@ -11,7 +11,7 @@ import path from "node:path"
 
 type Step = { think?: string; say?: string; calls?: Array<{ name: string; args: Record<string, unknown> }> }
 
-// The patches below fit this commit, so later changes to Pair do not break the demo.
+// The patches below fit this commit, so later changes to Mini do not break the demo.
 const COMMIT = "f3ee10d"
 
 const shell = (command: string) => ({ name: "shell", args: { command } })
@@ -91,7 +91,7 @@ const TURNS: Step[][] = [
       think:
         "**Comparing the three helpers**\n\nThey differ in what they count and whether they add an ellipsis. A table fits.",
       say: [
-        "Pair has three helpers for this, all in `src/util/locale.ts`. They differ in what they count:",
+        "Mini has three helpers for this, all in `src/util/locale.ts`. They differ in what they count:",
         "",
         "| Helper | Counts | Adds `…` | Use it for |",
         "| --- | --- | --- | --- |",
@@ -257,7 +257,7 @@ function reply(step: Step) {
 }
 
 const root = path.join(import.meta.dir, "..")
-const home = await mkdtemp(path.join(tmpdir(), "pair-demo-"))
+const home = await mkdtemp(path.join(tmpdir(), "mini-demo-"))
 const project = path.join(home, "mini")
 const config = path.join(home, ".config/opencode")
 
@@ -277,7 +277,7 @@ try {
   await $`git -C ${project} config user.name Demo && git -C ${project} config user.email demo@example.com`
   await symlink(path.join(root, "node_modules"), path.join(project, "node_modules"))
   await mkdir(config, { recursive: true })
-  // Your theme, keys and Pair settings. Nothing else of yours is read.
+  // Your theme, keys and Mini settings. Nothing else of yours is read.
   const mine = path.join(process.env.XDG_CONFIG_HOME ?? path.join(homedir(), ".config"), "opencode")
   for (const name of ["cli.json", "themes"])
     await cp(path.join(mine, name), path.join(config, name), { recursive: true }).catch(() => {})
@@ -299,7 +299,7 @@ try {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.startsWith("OPENCODE") && !/^XDG_.*_HOME$/.test(name)),
   )
-  const mini = process.env.PAIR_BIN ? [path.resolve(process.env.PAIR_BIN)] : ["bun", path.join(root, "src/cli.ts")]
+  const mini = process.env.MINI_BIN ? [path.resolve(process.env.MINI_BIN)] : ["bun", path.join(root, "src/cli.ts")]
   const args = [...mini, "--standalone", "-m", "demo/gpt-demo", "--prompt", FIRST, ...process.argv.slice(2)]
   await Bun.spawn(args, { cwd: project, env: { ...env, HOME: home }, stdio: ["inherit", "inherit", "inherit"] }).exited
 } finally {

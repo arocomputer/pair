@@ -7,7 +7,7 @@ preload = ["@opentui/solid/preload", "./test/preload.ts"]
 [lint.rules]
 # Bun types `expect().rejects` as if it returned nothing, but it must be awaited.
 "@typescript-eslint/await-thenable" = "off"
-# Pair reads and writes terminal escape codes.
+# Mini reads and writes terminal escape codes.
 "no-control-regex" = "off"
 # Reading a SolidJS signal on a line of its own subscribes to it.
 "@typescript-eslint/no-unused-expressions" = "off"

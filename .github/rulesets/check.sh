@@ -1,7 +1,7 @@
 #!/bin/sh
 # Compare the reviewed policies with GitHub without changing repository settings.
 set -eu
-repo=repos/arocomputer/pair
+repo=repos/fschrhunt/mini
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

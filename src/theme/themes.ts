@@ -1,4 +1,4 @@
-// The themes Pair comes with, and reading the ones people write themselves.
+// The themes Mini comes with, and reading the ones people write themselves.
 import {
   migrateV1,
   migrateV1NewDesigns,

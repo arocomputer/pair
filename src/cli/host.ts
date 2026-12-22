@@ -1,4 +1,4 @@
-// What Pair needs from this machine: the keyboard, the editor, signals, files and the saved variant.
+// What Mini needs from this machine: the keyboard, the editor, signals, files and the saved variant.
 import type { StartInput } from "../runtime/runtime"
 import { createPreferences } from "../base/preference"
 import fs from "node:fs"
@@ -6,7 +6,7 @@ import path from "node:path"
 import { ReadStream } from "node:tty"
 import { VERSION } from "./version"
 
-export const NO_TERMINAL = "pair requires a controlling terminal for input"
+export const NO_TERMINAL = "mini requires a controlling terminal for input"
 
 export type Stdin = {
   stdin: NodeJS.ReadStream

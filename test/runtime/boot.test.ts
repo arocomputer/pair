@@ -26,7 +26,7 @@ describe("run runtime boot", () => {
     expect(result.keybinds.get("prompt.queue")?.[0]?.key).toBe("<leader>return")
   })
 
-  test("preserves shared config while resolving independent Pair defaults", async () => {
+  test("preserves shared config while resolving independent Mini defaults", async () => {
     const result = await resolveConfig(
       testConfig({
         theme: { mode: "light" },

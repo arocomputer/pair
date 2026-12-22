@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The whole suite, and the program people run, on each system Pair supports.
+  # The whole suite, and the program people run, on each system Mini supports.
   unit:
     name: unit (${{ matrix.name }})
     strategy:
