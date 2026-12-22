@@ -122,6 +122,8 @@ async function setup(
     update?: (change: SettingChange) => Promise<Settings>
     markdown?: "source" | "rendered"
     copy?: Pick<ConstructorParameters<typeof Footer>[1], "onCopy" | "clipboard">
+    // Prints the chat into the terminal and keeps only the footer on screen.
+    printed?: boolean
   } = {},
 ) {
   const mono = input.mono ?? true
@@ -130,6 +132,9 @@ async function setup(
     width: 112,
     height: 24,
     exitOnCtrlC: false,
+    ...(input.printed
+      ? { screenMode: "split-footer" as const, externalOutputMode: "capture-stdout" as const, footerHeight: 6 }
+      : {}),
     bufferedOutput: input.capture ? "stdout" : "memory",
     stdout: input.capture
       ? (new Writable({
@@ -143,7 +148,7 @@ async function setup(
   if (input.capture) await app.renderer.setupTerminal()
   const footer = new Footer(app.renderer, {
     session: () => ({ id: "ses_mini" }),
-    fullscreen: true,
+    fullscreen: !input.printed,
     ...input.copy,
     directory: () => "/project",
     findFiles: async () => [],
@@ -572,6 +577,34 @@ test("find jumps to the newest entry that holds the text, and enter steps to old
     await app.waitForFrame((frame) => !frame.includes("Find"))
     await app.mockInput.typeText("zq")
     expect(await screen(app)).toContain("zq")
+  } finally {
+    app.footer.destroy()
+    app.renderer.destroy()
+  }
+})
+
+test("a sent prompt of several rows keeps the footer's height until it prints as a message", async () => {
+  const app = await setup({ printed: true })
+  try {
+    // As the queue does when it takes a prompt.
+    app.footer.onPrompt(() => app.footer.event({ type: "stream.patch", patch: { phase: "running" } }))
+    await app.renderOnce()
+    const empty = app.renderer.footerHeight
+    await app.mockInput.typeText("one")
+    app.mockInput.pressKey("j", { ctrl: true })
+    await app.mockInput.typeText("two")
+    app.mockInput.pressKey("j", { ctrl: true })
+    await app.mockInput.typeText("three")
+    await app.renderOnce()
+    expect(app.renderer.footerHeight).toBe(empty + 2)
+
+    app.mockInput.pressEnter()
+    await app.waitForFrame((frame) => !frame.includes("three"))
+    expect(app.renderer.footerHeight).toBe(empty + 2)
+
+    app.footer.append({ kind: "user", text: "one\ntwo\nthree", phase: "start", source: "system" })
+    await app.footer.idle()
+    expect(app.renderer.footerHeight).toBe(empty)
   } finally {
     app.footer.destroy()
     app.renderer.destroy()
