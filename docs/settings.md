@@ -23,12 +23,13 @@ A reply that arrives all at once is written out at reading speed. `"animations":
 
 ## Where the chat goes
 
-By default the chat prints into your terminal, above the prompt. It is your terminal's from then on: you scroll, select
-and search it the way you do any other output, and it is still there after you quit.
+By default Mini has a screen of its own. The chat starts at the top with the prompt right below it, and the prompt moves
+down until the screen is full. Mini scrolls the chat, copies what you drag over, and finds text with ctrl+x f. When you
+quit, the chat is printed into your terminal.
 
-Full screen gives Mini a screen of its own. Mini then scrolls the chat, copies what you drag over, and finds text with
-ctrl+x f. Turn it on with Full screen in `/settings`, or for one run with `mini --fullscreen`. A change in `/settings`
-applies the next time you start Mini.
+Turn off Full screen in `/settings`, or start with `mini --no-fullscreen`, and the chat prints into your terminal as it
+goes. It is your terminal's from then on: you scroll, select and search it the way you do any other output. A change in
+`/settings` applies the next time you start Mini.
 
 The two differ most when you resize the window:
 
@@ -50,7 +51,7 @@ OpenCode named these settings for its mini mode, and Mini reads the same block.
     "footer": "show",
     "splash": "show",
     "mono": false,
-    "fullscreen": false,
+    "fullscreen": true,
     "replay": true,
     "replay_limit": 200
   }
@@ -67,7 +68,7 @@ OpenCode named these settings for its mini mode, and Mini reads the same block.
 | `splash`       | `show`, `hide`   | The banners when a chat starts and when Mini closes                  |
 | `work_spinner` | a spinner's name | The animation while the model works                                  |
 | `mono`         | `true`, `false`  | Plain ASCII with no colour                                           |
-| `fullscreen`   | `true`, `false`  | Draw the chat on a screen of Mini's own. OpenCode's own Mini skips it |
+| `fullscreen`   | `true`, `false`  | Draw the chat on a screen of Mini's own, or print it into the terminal. OpenCode's own Mini skips it |
 | `replay`       | `true`, `false`  | Restore the chat's history on resume                                 |
 | `replay_limit` | a number         | How many of the newest messages to restore                           |
 

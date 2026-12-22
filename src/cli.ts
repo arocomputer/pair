@@ -21,7 +21,7 @@ Usage: mini [options]
   -m, --model MODEL         model to use, as provider/model
       --agent NAME          agent to use
   -p, --prompt TEXT         first prompt
-      --fullscreen          draw the chat on a screen of Mini's own; --no-fullscreen prints it into the terminal
+      --no-fullscreen       print the chat into the terminal, instead of drawing it on a screen of Mini's own
       --no-replay           do not restore history on resume
       --replay-limit N      restore only the newest N messages (default: 200)
       --server URL          connect to this server; its password is read from OPENCODE_PASSWORD

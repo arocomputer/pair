@@ -47,7 +47,7 @@ describe("run runtime boot", () => {
       splash: "show",
       work_spinner: "block-soft-slide",
       mono: false,
-      fullscreen: false,
+      fullscreen: true,
     })
     expect(
       resolveSettings({

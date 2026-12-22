@@ -10,8 +10,8 @@ and the chat shows what it did. OpenCode runs the model and its tools; Mini is t
 - **Tools you can follow.** What's running shows above the prompt, with the end of a command's output. When it's done
   it leaves one short line in the chat: files read, how a command ended, what an edit changed.
 - **Replies as they're written.** Text, lists and code arrive word by word.
-- **The chat where you want it.** It prints into your terminal, like any command's output, so your terminal scrolls
-  and searches it. Or turn on [full screen](settings.md#where-the-chat-goes) and Mini scrolls it itself.
+- **The chat where you want it.** Mini draws it on a screen of its own, which follows your window as you resize it. Or
+  [print it into your terminal](settings.md#where-the-chat-goes), which then scrolls and searches it.
 - **Nothing to set up twice.** Mini reads OpenCode's models, logins, chats, theme and keys.
 
 ## What Mini leaves to OpenCode

@@ -35,6 +35,8 @@ async function view(
           theme={() => THEME_DARK}
           mono={false}
           agentColor={() => "#ffffff"}
+          footer={() => 0}
+          busy={() => false}
           tail={() => null}
           keys={() => true}
           onSelect={() => {}}

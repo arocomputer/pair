@@ -11,7 +11,7 @@ mini [options]
   -m, --model MODEL         model to use, as provider/model
       --agent NAME          agent to use
   -p, --prompt TEXT         first prompt
-      --fullscreen          draw the chat on a screen of Mini's own; --no-fullscreen prints it into the terminal
+      --no-fullscreen       print the chat into the terminal, instead of drawing it on a screen of Mini's own
       --no-replay           do not restore history on resume
       --replay-limit N      restore only the newest N messages (default: 200)
       --server URL          connect to this server; its password is read from OPENCODE_PASSWORD
@@ -64,7 +64,7 @@ These are the defaults. They come from OpenCode's `cli.json`, so a key you chang
 | ctrl+l                  | Clear the screen                                                    |
 | ctrl+c, ctrl+d          | Close Mini                                                          |
 
-In [full screen](settings.md#where-the-chat-goes) Mini scrolls the chat itself, so it has these too:
+In [full screen](settings.md#where-the-chat-goes), the default, Mini scrolls the chat itself, so it has these too:
 
 | Key                     | What it does                                                        |
 | ----------------------- | ------------------------------------------------------------------- |

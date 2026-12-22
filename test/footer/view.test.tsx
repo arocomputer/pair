@@ -1030,12 +1030,12 @@ test("the full screen setting says it waits for the next start", async () => {
   try {
     await app.mockInput.typeText("full screen")
     await app.renderOnce()
-    expect(app.captureCharFrame()).toMatch(/Full screen +off *\n/)
+    expect(app.captureCharFrame()).toMatch(/Full screen +on · next start *\n/)
 
     app.mockInput.pressKey("ARROW_RIGHT")
     await app.renderOnce()
-    expect(settings().fullscreen).toBe(true)
-    expect(app.captureCharFrame()).toMatch(/Full screen +on · next start *\n/)
+    expect(settings().fullscreen).toBe(false)
+    expect(app.captureCharFrame()).toMatch(/Full screen +off *\n/)
   } finally {
     app.renderer.destroy()
   }

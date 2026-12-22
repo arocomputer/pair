@@ -29,6 +29,7 @@ import { entrySplashLayout, paint } from "./splash"
 import { monoText } from "../chat/mono"
 import { ATTACHMENT_LABEL } from "../prompt/attachment"
 import { todoMarker } from "../base/todo"
+import { useTerminalDimensions } from "../base/dimensions"
 import type { MiniTheme } from "../chat/theme"
 import type { EntryBody, ScrollbackOptions, Step, StreamCommit, TurnSummary } from "../chat/types"
 
@@ -308,14 +309,19 @@ export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean, w
 type Mode = { follow: true } | { follow: false; anchor: number; y: number }
 
 /**
- * Draws the transcript into the rows it is given. `tail` goes after the last entry: the reply that is held back and the
- * calls that are running. `keys` says whether the scroll keys belong to it now. A drag that selects text copies it.
+ * Draws the transcript. It is as tall as its entries until it fills the screen, so the prompt sits right below them.
+ * `tail` goes after the last entry: the reply that is held back and the calls that are running. `keys` says whether the
+ * scroll keys belong to it now. A drag that selects text copies it.
  */
 export function TranscriptView(props: {
   transcript: Transcript
   theme: Accessor<MiniTheme>
   mono: boolean
   agentColor: (agent: string | undefined) => ColorInput
+  /** Rows of the screen that belong to the footer. The rest is the most this takes. */
+  footer: Accessor<number>
+  /** A turn is running. Until it ends the view gives no rows back, or the prompt would jump up at every result. */
+  busy: Accessor<boolean>
   tail: () => JSX.Element
   keys: Accessor<boolean>
   onSelect: () => void
@@ -331,7 +337,14 @@ export function TranscriptView(props: {
   // The key that opens the last entry that holds more.
   expand?: string
 }) {
-  const [size, setSize] = createSignal({ width: 0, height: 0 })
+  const term = useTerminalDimensions()
+  const [width, setWidth] = createSignal(0)
+  const room = createMemo(() => Math.max(0, term().height - props.footer()))
+  // The rows it keeps while a turn runs.
+  const [kept, setKept] = createSignal(0)
+  createEffect(() => {
+    if (!props.busy() || props.transcript.items().length === 0) setKept(0)
+  })
   const [mode, setMode] = createSignal<Mode>({ follow: true })
   const [measured, setMeasured] = createSignal(0)
   // Heights at the current width, from the last layout. Entries off screen keep theirs until the width changes.
@@ -359,7 +372,7 @@ export function TranscriptView(props: {
     measured()
     const items = props.transcript.items()
     const current = mode()
-    const rows = size().height
+    const rows = room()
     const at = current.follow ? items.length : boundary(items, current.anchor)
     const y = current.follow ? rows : current.y
     // One screen past what shows each way, counting an entry not yet laid out as one row.
@@ -379,7 +392,7 @@ export function TranscriptView(props: {
   /** Moves the chat by `delta` rows, positive to see earlier ones. */
   const scroll = (delta: number) => {
     const items = props.transcript.items()
-    const rows = size().height
+    const rows = room()
     const current = mode()
     const sum = (list: Item[]) => list.reduce((total, item) => total + (height(item.id) ?? Infinity), 0)
     if (current.follow && (delta <= 0 || sum(items) + tailHeight <= rows)) return
@@ -417,10 +430,18 @@ export function TranscriptView(props: {
     const node = item ? nodes.get(item.id) : tailNode
     const y = node && root ? node.y - root.y : 0
     const last = items.at(-1)
-    setMode({ follow: false, anchor: item?.id ?? (last ? last.id + 1 : 0), y: y >= 0 && y < size().height ? y : 0 })
+    setKept(0)
+    setMode({ follow: false, anchor: item?.id ?? (last ? last.id + 1 : 0), y: y >= 0 && y < room() ? y : 0 })
     props.onOpen(key)
   }
   props.bindToggle?.(toggle)
+
+  // Fewer rows may put it past the first entry or back at the end.
+  createEffect(
+    on(room, () => {
+      if (!mode().follow) queueMicrotask(() => scroll(0))
+    }),
+  )
 
   const top = () => {
     const first = props.transcript.items()[0]
@@ -444,19 +465,19 @@ export function TranscriptView(props: {
   Keymap.createLayer(() => ({
     enabled: props.keys(),
     commands: [
-      { id: "session.page.up", title: "Scroll up a page", group: "Session", run: () => scroll(size().height - 2) },
-      { id: "session.page.down", title: "Scroll down a page", group: "Session", run: () => scroll(2 - size().height) },
+      { id: "session.page.up", title: "Scroll up a page", group: "Session", run: () => scroll(room() - 2) },
+      { id: "session.page.down", title: "Scroll down a page", group: "Session", run: () => scroll(2 - room()) },
       {
         id: "session.half.page.up",
         title: "Scroll up half a page",
         group: "Session",
-        run: () => scroll(Math.floor(size().height / 2)),
+        run: () => scroll(Math.floor(room() / 2)),
       },
       {
         id: "session.half.page.down",
         title: "Scroll down half a page",
         group: "Session",
-        run: () => scroll(-Math.floor(size().height / 2)),
+        run: () => scroll(-Math.floor(room() / 2)),
       },
       { id: "session.line.up", title: "Scroll up a line", group: "Session", run: () => scroll(1) },
       { id: "session.line.down", title: "Scroll down a line", group: "Session", run: () => scroll(-1) },
@@ -486,7 +507,7 @@ export function TranscriptView(props: {
         theme={props.theme}
         mono={props.mono}
         agentColor={props.agentColor}
-        width={size().width || undefined}
+        width={width() || undefined}
         expand={props.expand}
         open={props.opened().has(openKey(item) ?? "")}
         onToggle={
@@ -521,17 +542,18 @@ export function TranscriptView(props: {
   return (
     <box
       width="100%"
-      flexGrow={1}
       flexShrink={1}
       minHeight={0}
       overflow="hidden"
       position="relative"
+      flexDirection="column"
+      justifyContent={view().follow ? "flex-end" : "flex-start"}
       ref={(node: Renderable) => (root = node)}
       onSizeChange={function () {
-        const previous = size()
-        if (previous.width !== this.width) heights.clear()
-        setSize({ width: this.width, height: this.height })
-        if (!mode().follow) queueMicrotask(() => scroll(0))
+        if (width() === this.width) return
+        heights.clear()
+        setKept(0)
+        setWidth(this.width)
       }}
       onMouseScroll={(event: MouseEvent) => {
         const direction = event.scroll?.direction
@@ -542,20 +564,32 @@ export function TranscriptView(props: {
         if (event.button === MouseButton.LEFT && event.isDragging) props.onSelect()
       }}
     >
-      {/* Entries above the anchor hang from it; when following, the anchor is the bottom row. A short chat starts at the top. */}
-      <box
-        position="absolute"
-        left={0}
-        width="100%"
-        bottom={size().height - view().y}
-        minHeight={view().follow ? size().height : 0}
-        flexDirection="column"
-      >
-        <For each={view().above}>{entry}</For>
-        <Show when={view().follow}>{tail()}</Show>
+      {/* Following, the chat is as tall as its entries, and what does not fit is cut at the top. Scrolled, the entries
+          above the anchor hang from its row, and the ones below it start there. */}
+      <box width="100%" flexShrink={0} height={view().follow ? "auto" : 0} marginTop={view().follow ? 0 : view().y}>
+        <box
+          position={view().follow ? "relative" : "absolute"}
+          left={0}
+          bottom={0}
+          width="100%"
+          minHeight={view().follow ? Math.min(kept(), room()) : 0}
+          flexDirection="column"
+        >
+          <box
+            width="100%"
+            flexShrink={0}
+            flexDirection="column"
+            onSizeChange={function () {
+              if (props.busy() && view().follow) setKept((rows) => Math.max(rows, this.height))
+            }}
+          >
+            <For each={view().above}>{entry}</For>
+            <Show when={view().follow}>{tail()}</Show>
+          </box>
+        </box>
       </box>
       <Show when={!view().follow}>
-        <box position="absolute" left={0} width="100%" top={view().y} flexDirection="column">
+        <box width="100%" flexShrink={0} flexDirection="column">
           <For each={view().below}>{entry}</For>
           <Show when={view().end}>{tail()}</Show>
         </box>

@@ -584,3 +584,52 @@ test("a sent prompt of several rows keeps the footer's height until it prints as
     app.renderer.destroy()
   }
 })
+
+test("full screen: the prompt sits below the chat, moves down with it, and stops at the bottom", async () => {
+  const app = await setup({ mono: false })
+  const say = (text: string) => app.footer.append({ kind: "system", text, phase: "start", source: "system" })
+  const prompt = async () => {
+    const rows = (await screen(app)).split("\n")
+    return { y: app.renderer.currentFocusedEditor!.y, rows }
+  }
+  try {
+    const empty = await prompt()
+    say("first")
+    const one = await prompt()
+    expect(one.rows[0]).toContain("first")
+    expect(one.y).toBe(empty.y + 1)
+    for (let index = 0; index < 30; index += 1) say(`message ${index}`)
+    const full = await prompt()
+    expect(full.y).toBeGreaterThan(24 - 6)
+    expect(full.rows.findIndex((row) => row.includes("message 29"))).toBe(full.y - (empty.y + 1))
+    say("last")
+    expect((await prompt()).y).toBe(full.y)
+  } finally {
+    app.footer.destroy()
+    app.renderer.destroy()
+  }
+})
+
+test("full screen: the prompt moves up only when the turn is over", async () => {
+  const app = await setup({ mono: false })
+  const y = async () => {
+    await screen(app)
+    return app.renderer.currentFocusedEditor!.y
+  }
+  try {
+    app.footer.append({ kind: "user", text: "go", phase: "start", source: "system", messageID: "msg_1" })
+    app.footer.event({ type: "stream.patch", patch: { phase: "running" } })
+    const before = await y()
+    const step = (id: string) => ({ id, verb: "Editing", text: `${id}.ts` })
+    app.footer.event({ type: "stream.tools", steps: [step("a"), step("b"), step("c")] })
+    const running = await y()
+    expect(running).toBeGreaterThan(before + 2)
+    app.footer.event({ type: "stream.tools", steps: [] })
+    expect(await y()).toBe(running)
+    app.footer.event({ type: "turn.idle" })
+    expect(await y()).toBe(before)
+  } finally {
+    app.footer.destroy()
+    app.renderer.destroy()
+  }
+})

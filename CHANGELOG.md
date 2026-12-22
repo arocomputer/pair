@@ -31,9 +31,9 @@ Mini runs on its own
   When a script changes one file again and again, its later changes show as one diff at the end.
 - ctrl+o opens the last commands, thought or cut diff in full. It opens above the prompt, where tab goes to older ones,
   and in full screen right where it is. There, clicking a group of commands or a thought opens it too.
-- Choose where the chat goes. By default it prints into your terminal, which scrolls, selects and searches it as it
-  does everything else. Turn on Full screen in `/settings`, or start with `--fullscreen`, and Mini draws the chat on a
-  screen of its own.
+- Mini draws the chat on a screen of its own. The prompt starts right below the chat and moves down until the screen is
+  full. Turn off Full screen in `/settings`, or start with `--no-fullscreen`, and the chat prints into your terminal,
+  which scrolls, selects and searches it as it does everything else.
 - In full screen, the wheel, PageUp and PageDown scroll the chat, ctrl+home and ctrl+end go to its start and end, and
   new replies leave you where you are while you read further up. When you quit, the chat stays in the terminal.
 - In full screen, dragging over the chat copies what you selected, and ctrl+x f finds text in it. OpenCode's

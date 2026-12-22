@@ -1045,6 +1045,8 @@ export function FooterLayout(props: FooterLayoutProps) {
           theme={runTheme}
           mono={props.mono}
           agentColor={(agent) => agentColor(theme(), props.agents(), agent ?? props.currentAgentID(), props.mono)}
+          footer={props.rows}
+          busy={busy}
           keys={() => active().type === "prompt" && !menu() && !panel() && !composer.visible()}
           onSelect={props.onSelect}
           reveal={found}
