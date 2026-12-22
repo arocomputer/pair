@@ -141,8 +141,7 @@ export const Info = Schema.Struct({
         description: "Display large pastes as compact placeholders or full text",
       }),
       image_preview: Schema.optional(Schema.Boolean).annotate({
-        description:
-          "Show image attachment previews above the prompt input; on by default where the terminal draws real pictures",
+        description: "Show image attachment previews above the prompt input",
       }),
       hints: Schema.optional(Schema.Boolean).annotate({
         description: "Show the agent and command palette shortcut hints under the prompt input",

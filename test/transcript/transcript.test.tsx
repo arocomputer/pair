@@ -9,7 +9,6 @@ import { THEME_DARK, THEME_MONO } from "../../src/chat/theme"
 import { Transcript, TranscriptView, transcriptText } from "../../src/transcript/transcript"
 import type { StreamCommit } from "../../src/chat/types"
 import { testConfig } from "../fixture/config"
-import { diffImage } from "../fixture/image"
 
 const user = (text: string, messageID = text): StreamCommit => ({
   kind: "user",
@@ -26,7 +25,6 @@ function transcript() {
 async function view(
   chat: Transcript,
   size: { width: number; height: number },
-  imagePreview = false,
   props: Partial<Parameters<typeof TranscriptView>[0]> = {},
 ) {
   const app = await testRender(
@@ -37,7 +35,6 @@ async function view(
           theme={() => THEME_DARK}
           mono={false}
           agentColor={() => "#ffffff"}
-          imagePreview={imagePreview}
           tail={() => null}
           keys={() => true}
           onSelect={() => {}}
@@ -174,36 +171,24 @@ test("a narrower screen wraps the chat again by words and keeps its end in view"
   }
 })
 
-test("an image draws below its caption, and one that cannot be decoded says so", async () => {
+test("a sent image shows as its bold label in the message, without a row of its own", async () => {
   const chat = transcript()
-  const image = (source: string, text: string): StreamCommit => ({ ...user(text), image: source })
-  chat.append(image(`data:image/png;base64,${Buffer.from(diffImage).toString("base64")}`, "sun.png"))
-  chat.append(image("data:image/png;base64,AQID", "broken.png"))
-  const app = await view(chat, { width: 40, height: 30 }, true)
+  chat.append(user("look at [Image 1] here"))
+  chat.append({ ...user("[Image 1]"), image: "data:", mentioned: true })
+  const app = await view(chat, { width: 40, height: 6 })
   try {
-    await app.frame()
-    await Bun.sleep(50)
-    const rows = app.rows(await app.frame())
-    const sun = rows.findIndex((row) => row.includes("sun.png"))
-    const broken = rows.findIndex((row) => row.includes("broken.png"))
-    // The picture takes rows between the two captions.
-    expect(broken - sun).toBeGreaterThan(3)
-    expect(rows[broken + 1]).toContain("No preview")
+    expect((await app.frame()).match(/\[Image 1\]/g)).toHaveLength(1)
+    const spans = app.captureSpans().lines.flatMap((line) => line.spans)
+    const label = spans.find((span) => span.text === "[Image 1]")!
+    const words = spans.find((span) => span.text.includes("look at"))!
+    expect(label.attributes & TextAttributes.BOLD).toBe(TextAttributes.BOLD)
+    expect(words.attributes & TextAttributes.BOLD).toBe(0)
+    expect(label.fg.toInts()).toEqual(words.fg.toInts())
   } finally {
     app.renderer.destroy()
   }
 })
 
-test("a sent image that its message names has no row of its own, unless it is drawn", () => {
-  const commits: StreamCommit[] = [user("look at [Image 1]"), { ...user("[Image 1]"), image: "data:", mentioned: true }]
-  const shown = (imagePreview: boolean) => {
-    const chat = createRoot(() => new Transcript({ shellOutput: () => false, mono: () => false, imagePreview }))
-    for (const commit of commits) chat.append(commit)
-    return chat.items().length
-  }
-  expect(shown(false)).toBe(1)
-  expect(shown(true)).toBe(2)
-})
 test("the chat prints as plain text with the blank rows the screen shows", () => {
   const chat = transcript()
   chat.append(user("why is it slow", "msg_1"))
@@ -232,11 +217,15 @@ test("only the words of a group take the mouse, and once open only its first row
     activity: { id: "a", looks: [], commands: [{ id: "one", command: "bun test", status: "done", output: "42 pass" }] },
   })
   const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set())
-  const app = await view(chat, { width: 50, height: 12 }, false, {
-    mouse: true,
-    opened,
-    onOpen: (key) => setOpened((keys) => new Set(keys.has(key) ? [] : [key])),
-  })
+  const app = await view(
+    chat,
+    { width: 50, height: 12 },
+    {
+      mouse: true,
+      opened,
+      onOpen: (key) => setOpened((keys) => new Set(keys.has(key) ? [] : [key])),
+    },
+  )
   try {
     const at = app.rows(await app.frame()).findIndex((row) => row.includes("Ran bun test"))
     await app.mockMouse.click(40, at)

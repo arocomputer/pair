@@ -74,22 +74,6 @@ OpenCode named these settings for its mini mode, and Mini reads the same block.
 `splash`, `work_spinner`, `mono`, `replay` and `replay_limit` are not in `/settings`. Set them in the file; they apply
 the next time you start Mini.
 
-## Images
-
-A pasted image shows above the prompt until you send it, in terminals that draw real pictures, such as Rex, Ghostty and
-kitty. Elsewhere only its `[Image 1]` shows. These settings are OpenCode's:
-
-```json
-{
-  "prompt": { "image_preview": true },
-  "session": { "image_preview": false }
-}
-```
-
-- `prompt.image_preview`: `false` never shows the image above the prompt, and `true` draws it in blocks of colour where
-  the terminal has no pictures.
-- `session.image_preview`: `true` also shows images in the chat, those you send and those from tools.
-
 ## Themes and keys
 
 Mini uses the theme named in `cli.json`, and themes you've written in the `themes` folder beside it. With no theme

@@ -5,8 +5,7 @@
 // arrives whole. `TranscriptView` lays out only the entries on screen and about a screen above and below it, so a
 // resize or a long session costs what one screen does. It follows the end while you are there; scroll up and the
 // entry at the top stays put while new rows arrive below.
-import { MouseButton, type ColorInput, type ImageRenderable, type MouseEvent, type Renderable } from "@opentui/core"
-import { useRenderer } from "@opentui/solid"
+import { MouseButton, type ColorInput, type MouseEvent, type Renderable } from "@opentui/core"
 import {
   For,
   Match,
@@ -17,7 +16,6 @@ import {
   createSignal,
   on,
   onCleanup,
-  onMount,
   type Accessor,
   type JSX,
 } from "solid-js"
@@ -26,9 +24,10 @@ import { entryBody, entryCanStream, entryDone } from "./body"
 import { entryLook } from "./style"
 import { activityRows, opens } from "../chat/activity"
 import { ARMS, MONO_ARMS } from "./activity"
-import { EntryContent, MARKS, MONO_MARKS, sameEntryGroup, separatorRows, userLine } from "./entry"
+import { EntryContent, MARKS, MONO_MARKS, sameEntryGroup, separatorRows } from "./entry"
 import { entrySplashLayout, paint } from "./splash"
 import { monoText } from "../chat/mono"
+import { ATTACHMENT_LABEL } from "../prompt/attachment"
 import { todoMarker } from "../base/todo"
 import type { MiniTheme } from "../chat/theme"
 import type { EntryBody, ScrollbackOptions, Step, StreamCommit, TurnSummary } from "../chat/types"
@@ -69,8 +68,6 @@ export class Transcript {
       quiet?: () => boolean
       mono: () => boolean
       markdown?: ScrollbackOptions["markdown"]
-      /** Images are drawn, not only named. */
-      imagePreview?: boolean
     },
   ) {
     const [items, setItems] = createSignal<Item[]>([])
@@ -85,7 +82,7 @@ export class Transcript {
 
   public append(commit: StreamCommit): void {
     // Its message has said all there is to show.
-    if (commit.mentioned && !this.options.imagePreview) return
+    if (commit.mentioned) return
     const same = sameEntryGroup(this.tail, commit)
     if (!same || commit.image) this.finish()
     this.tail = commit
@@ -288,7 +285,14 @@ export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean, w
     const lines = body.content.replace(/\n+$/, "").split("\n")
     if (commit.kind !== "user") return lines.map((line) => paint(plain(line), color, { mono }))
     const bar = paint(mono ? "| " : "┃ ", theme.footer.categorical[0], { mono })
-    return lines.map((line) => bar + paint(plain(line), color, { mono }))
+    return lines.map(
+      (line) =>
+        bar +
+        line
+          .split(ATTACHMENT_LABEL)
+          .map((part, index) => part && paint(plain(part), color, { mono, bold: index % 2 === 1 }))
+          .join(""),
+    )
   }
   const text = items.flatMap((item) => {
     const lines = rows(item)
@@ -312,8 +316,6 @@ export function TranscriptView(props: {
   theme: Accessor<MiniTheme>
   mono: boolean
   agentColor: (agent: string | undefined) => ColorInput
-  // Sent and shown images are drawn, not only named.
-  imagePreview: boolean
   tail: () => JSX.Element
   keys: Accessor<boolean>
   onSelect: () => void
@@ -484,8 +486,6 @@ export function TranscriptView(props: {
         theme={props.theme}
         mono={props.mono}
         agentColor={props.agentColor}
-        imagePreview={props.imagePreview}
-        rows={() => Math.max(1, Math.floor(size().height / 2))}
         width={size().width || undefined}
         expand={props.expand}
         open={props.opened().has(openKey(item) ?? "")}
@@ -569,15 +569,12 @@ export function TranscriptView(props: {
   )
 }
 
-/** One entry as it looks: its banner, summary, picture or content, without the blank rows above it. */
+/** One entry as it looks: its banner, summary or content, without the blank rows above it. */
 export function Entry(props: {
   item: Item
   theme: Accessor<MiniTheme>
   mono: boolean
   agentColor: (agent: string | undefined) => ColorInput
-  imagePreview: boolean
-  /** The most rows a picture takes. */
-  rows: () => number
   /** Columns to draw in, when they are not the terminal's. */
   width?: number
   // The key that opens an entry in full, named where rows were left out.
@@ -605,18 +602,6 @@ export function Entry(props: {
     >
       <Match when={item.splash}>{(splash) => <Splash {...splash()} theme={props.theme} mono={props.mono} />}</Match>
       <Match when={item.summary}>{(summary) => <Summary {...summary()} theme={props.theme} mono={props.mono} />}</Match>
-      <Match when={props.imagePreview && !props.mono && item.commit().image}>
-        {(source) => (
-          <Picture
-            source={source()}
-            commit={item.commit()}
-            body={item.body()}
-            theme={props.theme}
-            agentColor={props.agentColor}
-            rows={props.rows}
-          />
-        )}
-      </Match>
     </Switch>
   )
 }
@@ -655,77 +640,6 @@ function Summary(props: TurnSummary & { theme: Accessor<MiniTheme>; mono: boolea
           {dot()} {props.model} {dot()} {props.duration}
         </span>
       </text>
-    </box>
-  )
-}
-
-/**
- * An image with its caption above it, fitted to the width and to `rows`, and never enlarged past its own pixels. A sent
- * one stands inside the line of its message. One that cannot be decoded says so under its caption.
- */
-function Picture(props: {
-  source: string
-  commit: StreamCommit
-  body: EntryBody
-  theme: Accessor<MiniTheme>
-  agentColor: (agent: string | undefined) => ColorInput
-  rows: Accessor<number>
-}) {
-  const renderer = useRenderer()
-  let image: ImageRenderable | undefined
-  let width = 0
-  const [size, setSize] = createSignal<{ width: number; height: number }>()
-  const [failed, setFailed] = createSignal(false)
-  const fit = () => {
-    const native = image?.image
-    if (!image || !native) return
-    const cells = renderer.resolution
-    const fitted = image.getFittedSize(
-      Math.min(
-        width,
-        cells?.width ? Math.max(1, Math.floor((native.width * renderer.terminalWidth) / cells.width)) : Infinity,
-      ),
-      Math.min(
-        props.rows(),
-        cells?.height ? Math.max(1, Math.floor((native.height * renderer.terminalHeight) / cells.height)) : Infinity,
-      ),
-      image.cellAspectRatio,
-    )
-    setSize(fitted.width > 0 && fitted.height > 0 ? fitted : undefined)
-  }
-  onMount(() => {
-    void image?.loadPromise?.then(() => {
-      if (image?.image) return fit()
-      setFailed(true)
-    })
-  })
-  const style = () => entryLook(props.commit, props.theme().entry)
-  const caption = () => (props.body.type === "text" ? props.body.content : "") + (failed() ? "\nNo preview" : "")
-  return (
-    <box
-      width="100%"
-      flexDirection="column"
-      {...(props.commit.kind === "user" ? userLine(props.commit, props.theme(), { agentColor: props.agentColor }) : {})}
-      onSizeChange={function () {
-        const inner = Math.max(1, this.width - (props.commit.kind === "user" ? 2 : 0))
-        if (inner === width) return
-        width = inner
-        fit()
-      }}
-    >
-      <text width="100%" wrapMode="word" fg={style().fg} attributes={style().attrs}>
-        {caption()}
-      </text>
-      <image
-        ref={(node: ImageRenderable) => (image = node)}
-        source={props.source}
-        fit="fit"
-        alignSelf="flex-start"
-        flexShrink={0}
-        visible={size() !== undefined}
-        width={size()?.width ?? 0}
-        height={size()?.height ?? 0}
-      />
     </box>
   )
 }

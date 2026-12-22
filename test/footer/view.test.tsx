@@ -2,8 +2,8 @@
 import { afterAll, expect, test } from "bun:test"
 import {
   BoxRenderable,
-  ImageRenderable,
   RGBA,
+  TextAttributes,
   TextareaRenderable,
   type CliRenderer,
   type Clock,
@@ -312,23 +312,13 @@ test("ctrl+o opens the last entry in place of the prompt, and in full screen whe
   }
 })
 
-// OpenTUI image teardown crashes Bun 1.3.14's Windows test runner after the assertions pass.
-// Keep the native preview coverage on Linux while the attachment behavior remains covered on both platforms below.
-test.skipIf(process.platform === "win32").each([
-  { width: 80, height: 24, mono: false, preview: true },
-  { width: 24, height: 8, mono: false, preview: true },
-  { width: 80, height: 24, mono: true, preview: true },
-  { width: 80, height: 24, mono: false, preview: false },
-  // Not set, in a terminal that draws no real pictures.
-  { width: 80, height: 24, mono: false, preview: undefined },
-])(
-  "mini pastes, previews, submits, and recalls an image ($width x $height, mono=$mono, preview=$preview)",
+test.each([{ mono: false }, { mono: true }])(
+  "mini pastes, submits, and recalls an image by its bold label (mono=$mono)",
   async (options) => {
     const submitted: Prompt[] = []
     const data = Buffer.from(diffImage).toString("base64")
     const app = await renderFooter({
       ...options,
-      miniConfig: testConfig({ prompt: { image_preview: options.preview } }),
       clipboard: { read: async () => ({ data, mime: "image/png" }) },
       onSubmit: (prompt) => {
         submitted.push(prompt)
@@ -339,23 +329,13 @@ test.skipIf(process.platform === "win32").each([
       await app.renderOnce()
       app.mockInput.pressKey("v", { ctrl: true })
       await app.waitForFrame((frame) => frame.includes("[Image 1]"))
-      const image = app.renderer.root.findDescendantById("mini-prompt-image-0")
-      if (!options.mono && options.preview) {
-        expect(image).toBeInstanceOf(ImageRenderable)
-        if (!(image instanceof ImageRenderable)) throw new Error("Image preview missing")
-        await image.loadPromise
-        expect(image.image?.width).toBe(96)
-        await app.renderOnce()
-        // As wide as its shape asks for: twice its height, in cells that are twice as high as wide.
-        expect(image.height).toBeGreaterThanOrEqual(3)
-        expect(image.width).toBe(image.height * 4)
-        expect(image.x + image.width).toBeLessThanOrEqual(options.width)
-        await app.mockInput.typeText("x")
-        app.mockInput.pressKey("BACKSPACE")
-        await app.renderOnce()
-        expect(app.renderer.root.findDescendantById("mini-prompt-image-0")).toBe(image)
-      }
-      if (options.mono || !options.preview) expect(image).toBeUndefined()
+      const bold = () =>
+        app
+          .captureSpans()
+          .lines.flatMap((line) => line.spans)
+          .filter((span) => span.attributes & TextAttributes.BOLD)
+          .map((span) => span.text)
+      expect(bold()).toContain("[Image 1]")
       app.mockInput.pressEnter()
       await app.waitFor(() => submitted.length === 1)
       expect(submitted[0]).toMatchObject({
@@ -373,6 +353,7 @@ test.skipIf(process.platform === "win32").each([
       await app.waitFor(() => app.renderer.currentFocusedEditor?.plainText === "")
       app.mockInput.pressKey("ARROW_UP")
       await app.waitForFrame((frame) => frame.includes("[Image 1]"))
+      expect(bold()).toContain("[Image 1]")
       app.mockInput.pressEnter()
       await app.waitFor(() => submitted.length === 2)
       expect(submitted[1].parts).toEqual(submitted[0].parts)

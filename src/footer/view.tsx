@@ -480,7 +480,6 @@ export function FooterLayout(props: FooterLayoutProps) {
     statusRows: () => (menu() ? 0 : statusRows()),
     theme,
     mono: () => props.mono,
-    imagePreview: props.miniConfig.prompt?.image_preview,
     clipboard: props.clipboard,
     history: props.history,
     queuedPrompts: queue,
@@ -1001,8 +1000,6 @@ export function FooterLayout(props: FooterLayoutProps) {
                 theme={runTheme}
                 mono={props.mono}
                 agentColor={(agent) => agentColor(theme(), props.agents(), agent ?? props.currentAgentID(), props.mono)}
-                imagePreview={false}
-                rows={() => 1}
                 expand={expandKey()}
               />
             </box>
@@ -1048,7 +1045,6 @@ export function FooterLayout(props: FooterLayoutProps) {
           theme={runTheme}
           mono={props.mono}
           agentColor={(agent) => agentColor(theme(), props.agents(), agent ?? props.currentAgentID(), props.mono)}
-          imagePreview={props.miniConfig.session?.image_preview === true}
           keys={() => active().type === "prompt" && !menu() && !panel() && !composer.visible()}
           onSelect={props.onSelect}
           reveal={found}
@@ -1144,7 +1140,6 @@ export function FooterLayout(props: FooterLayoutProps) {
                               onSubmit={composer.onSubmit}
                               onKeyDown={composer.onKeyDown}
                               onPaste={composer.onPaste}
-                              images={composer.images}
                               layout={composer.layout}
                               onContentChange={composer.onContentChange}
                               onCursorChange={composer.onCursorChange}

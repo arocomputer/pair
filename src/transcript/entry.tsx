@@ -12,6 +12,7 @@ import { activityRows, counted, hiddenSpans } from "../chat/activity"
 import { ActivityView, Spans } from "./activity"
 import { THEME_DARK, type MiniTheme } from "../chat/theme"
 import type { EntryLayout, EntryBody, ScrollbackOptions, Step, StreamCommit } from "../chat/types"
+import { ATTACHMENT_LABEL } from "../prompt/attachment"
 import { todoMarker } from "../base/todo"
 import { PatchDiff } from "../component/patch"
 import { EmptyBorder } from "../ui/border"
@@ -282,7 +283,9 @@ export function EntryContent(props: {
         {(body) => (
           <box width="100%" {...userLine(props.commit, theme(), props.opts)}>
             <text width="100%" wrapMode="word" fg={style().fg} attributes={style().attrs}>
-              {body().content}
+              {body()
+                .content.split(ATTACHMENT_LABEL)
+                .map((part, index) => (index % 2 === 1 ? <b>{part}</b> : part))}
             </text>
           </box>
         )}

@@ -6,7 +6,6 @@
 // change, and `live` says how many rows are left for the footer to draw until they are. When the terminal gets a new
 // width `reprint()` prints the chat again, since rows the terminal rewrapped fit nothing.
 import {
-  ImageRenderable,
   type BaseRenderable,
   MarkdownRenderable,
   type CliRenderer,
@@ -84,7 +83,6 @@ export class Printer {
       theme: Accessor<MiniTheme>
       mono: () => boolean
       agentColor: (agent: string | undefined) => ColorInput
-      imagePreview: boolean
       // The key that opens an entry in full.
       expand?: () => string | undefined
       /** The terminal has the chat already, so nothing prints until `resume()`. */
@@ -334,8 +332,6 @@ export class Printer {
                   theme={theme}
                   mono={this.options.mono()}
                   agentColor={this.options.agentColor}
-                  imagePreview={this.options.imagePreview}
-                  rows={() => Math.max(1, Math.floor(this.renderer.terminalHeight / 2))}
                   expand={this.options.expand?.()}
                 />
               </box>
@@ -362,16 +358,11 @@ function discard(sheet: Sheet): void {
   sheet.syntax.destroy()
 }
 
-/** Lays a surface out until its colours and pictures are in. */
+/** Lays a surface out until its colours are in. */
 async function settle(surface: ScrollbackSurface): Promise<void> {
   await surface.settle()
   // An entry that lays itself out from its own width does so after the first layout.
   surface.render()
-  await surface.settle()
-  // Settling waits for highlighting, not for a picture to load.
-  const pictures = descendants(surface.root).filter((node) => node instanceof ImageRenderable)
-  if (pictures.length === 0) return
-  await Promise.all(pictures.map((picture) => picture.loadPromise?.catch(() => {})))
   await surface.settle()
 }
 

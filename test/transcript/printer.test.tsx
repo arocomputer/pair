@@ -7,7 +7,6 @@ import type { StreamCommit } from "../../src/chat/types"
 import { Printer } from "../../src/transcript/printer"
 import { synchronizedOutput } from "../../src/transcript/sync"
 import { Transcript } from "../../src/transcript/transcript"
-import { diffImage } from "../fixture/image"
 
 const decoder = new TextDecoder()
 const active: TestRenderer[] = []
@@ -22,7 +21,7 @@ afterEach(async () => {
 type Commit = { snapshot: { getRealCharBytes(breaks?: boolean): Uint8Array } }
 
 /** Sets up a printer, and `printed()`, which gives the rows printed since its last call. */
-async function setup(held = false, imagePreview = false) {
+async function setup(held = false) {
   const out = await createTestRenderer({
     width: 60,
     screenMode: "split-footer",
@@ -41,18 +40,17 @@ async function setup(held = false, imagePreview = false) {
     rows.push(...text.map((row) => row.trimEnd()).filter((row, index) => index < text.length - 1 || row))
     enqueue.call(out.renderer, commit)
   })
-  const transcript = new Transcript({ shellOutput: () => false, mono: () => false, imagePreview })
+  const transcript = new Transcript({ shellOutput: () => false, mono: () => false })
   const told: number[] = []
   const printer = new Printer(out.renderer, transcript, {
     theme: () => THEME_DARK,
     mono: () => false,
     agentColor: () => THEME_DARK.footer.categorical[0]!,
-    imagePreview,
     held,
     // How many rows were handed over when the footer heard of some.
     onPrint: () => told.push(rows.length),
   })
-  return { renderer: out.renderer, transcript, printer, told, printed: () => rows.splice(0) }
+  return { transcript, printer, told, printed: () => rows.splice(0) }
 }
 
 function reply(text: string, phase: StreamCommit["phase"]): StreamCommit {
@@ -138,18 +136,6 @@ test("a chat the terminal has already is not printed again, until it has to be",
   expect(printed().filter(Boolean)).toEqual(["┃ before", "after"])
 })
 
-test("a picture prints at its own size, not that of the one row it is laid out in", async () => {
-  const { renderer, transcript, printer, printed } = await setup(false, true)
-  // The terminal's size in pixels: 8 by 16 for each cell. The picture is 96 by 48.
-  // oxlint-disable-next-line no-restricted-globals
-  Reflect.set(renderer, "_resolution", { width: 480, height: 16 * renderer.terminalHeight })
-  const image = `data:image/png;base64,${Buffer.from(diffImage).toString("base64")}`
-  transcript.append({ kind: "user", source: "system", text: "sun.png", image, phase: "final", messageID: "msg_0" })
-  await printer.idle()
-  // Its name, and three rows of picture.
-  expect(printed()).toHaveLength(4)
-})
-
 /** A chat of `count` entries in a terminal, with what is written to it. */
 async function terminal(count: number) {
   const output: string[] = []
@@ -185,7 +171,6 @@ async function terminal(count: number) {
     theme: () => THEME_DARK,
     mono: () => false,
     agentColor: () => THEME_DARK.footer.categorical[0]!,
-    imagePreview: false,
   })
   const clear = () => out.renderer.resetSplitFooterForReplay({ clearSavedLines: true })
   /** The updates the terminal got since the last call, each as the text it shows at once. */

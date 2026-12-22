@@ -4,14 +4,12 @@
 // `createPromptState()` holds the state and keys; `PromptBody` draws it. The layout draws any menu below.
 import {
   StyledText,
+  SyntaxStyle,
   decodePasteBytes,
   fg,
   measureEditText,
-  resolveImageRenderProtocol,
   stripAnsiSequences,
-  type CliRenderer,
   type ColorInput,
-  type ImageRenderable,
   type KeyEvent,
   type PasteEvent,
   type TextareaRenderable,
@@ -19,24 +17,14 @@ import {
 import { useRenderer } from "@opentui/solid"
 import { useTerminalDimensions } from "../base/dimensions"
 import { deleteCells, normalizePromptContent } from "../prompt/content"
-import { deduplicatePromptImages, promptAttachmentLabel } from "../prompt/attachment"
+import { ATTACHMENT_LABEL, promptAttachmentLabel } from "../prompt/attachment"
 import { resolvePastedAttachments } from "../prompt/files"
 import { terminalClipboard, type OwnedClipboardService } from "../context/clipboard"
 import type { ClipboardService } from "../context/clipboard"
 import fuzzysort from "fuzzysort"
 import path from "path"
 import { pathToFileURL } from "node:url"
-import {
-  For,
-  Show,
-  createEffect,
-  createMemo,
-  createResource,
-  createSignal,
-  onCleanup,
-  onMount,
-  type Accessor,
-} from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, onCleanup, onMount, type Accessor } from "solid-js"
 import { markTyped } from "../base/typing"
 import { stringWidth } from "../base/width"
 import { errorMessage } from "../base/error"
@@ -75,20 +63,15 @@ const AUTOCOMPLETE_ROWS = MENU_ROWS
 export const TEXTAREA_MIN_ROWS = 1
 const TEXTAREA_MAX_ROWS = 6
 export const PROMPT_MAX_ROWS = TEXTAREA_MAX_ROWS + AUTOCOMPLETE_ROWS
-const IMAGE_ROWS = 4
-const IMAGE_MAX_COLUMNS = 24
 
-export function promptLayout(height: number, lines = TEXTAREA_MIN_ROWS, options = 0, statusRows = 1, images = false) {
+export function promptLayout(height: number, lines = TEXTAREA_MIN_ROWS, options = 0, statusRows = 1) {
   const padding = height >= PROMPT_MAX_ROWS + 4 ? 1 : 0
   // Reserve status and, where possible, one transcript row.
   const available = Math.max(1, height - 1 - statusRows - padding * 2)
-  const preview =
-    images && options === 0 ? Math.min(IMAGE_ROWS, available - Math.min(TEXTAREA_MAX_ROWS, Math.max(1, lines))) : 0
-  const imageRows = preview >= 3 ? preview : 0
-  const textarea = Math.max(1, Math.min(TEXTAREA_MAX_ROWS, available - imageRows - (options > 0 ? 1 : 0)))
+  const textarea = Math.max(1, Math.min(TEXTAREA_MAX_ROWS, available - (options > 0 ? 1 : 0)))
   const rows = Math.min(textarea, Math.max(1, lines))
   const menu = options > 0 ? Math.max(1, Math.min(AUTOCOMPLETE_ROWS, options, available - rows)) : 0
-  return { padding, textarea, menu, images: imageRows, rows: rows + menu + imageRows }
+  return { padding, textarea, menu, rows: rows + menu }
 }
 
 type Mention = Extract<PromptPart, { type: "file" | "agent" | "skill" }>
@@ -144,7 +127,6 @@ type PromptInput = {
   statusRows: Accessor<number>
   theme: Accessor<FooterTheme>
   mono: Accessor<boolean>
-  imagePreview?: boolean
   clipboard?: Pick<ClipboardService, "read">
   history?: Accessor<Prompt[]>
   queuedPrompts: Accessor<QueuedPrompt[]>
@@ -171,7 +153,6 @@ export type PromptState = {
   selected: Accessor<number>
   offset: Accessor<number>
   rows: Accessor<number>
-  images: Accessor<ReadonlyArray<{ uri: string }>>
   layout: Accessor<ReturnType<typeof promptLayout>>
   requestExit: () => boolean
   onSubmit: () => void
@@ -229,30 +210,6 @@ export function selectedCommand(text: string, command: Prompt["command"]) {
   }
 }
 
-/** A picture above the prompt: its rows are fixed and its width follows its shape, cut at the sides past the widest. */
-function Preview(props: { id: string; source: string; rows: number; theme: FooterTheme }) {
-  let image: ImageRenderable | undefined
-  const [failed, setFailed] = createSignal(false)
-  // Columns for each row, known once the picture has loaded.
-  const [shape, setShape] = createSignal(2)
-  return (
-    <Show when={!failed()} fallback={<text fg={props.theme.muted}>No preview</text>}>
-      <image
-        id={props.id}
-        ref={(node: ImageRenderable) => (image = node)}
-        source={props.source}
-        fit="cover"
-        protocol="auto"
-        width={Math.max(2, Math.min(IMAGE_MAX_COLUMNS, Math.round(props.rows * shape())))}
-        height="100%"
-        flexShrink={1}
-        onLoad={(loaded) => setShape((loaded.width / loaded.height) * (image?.cellAspectRatio ?? 2))}
-        onError={() => setFailed(true)}
-      />
-    </Show>
-  )
-}
-
 export function PromptBody(props: {
   theme: () => FooterTheme
   background: () => ColorInput
@@ -263,7 +220,6 @@ export function PromptBody(props: {
   onSubmit: () => void
   onKeyDown: (event: KeyEvent) => void
   onPaste: (event: PasteEvent) => Promise<void>
-  images: Accessor<ReadonlyArray<{ uri: string }>>
   layout: Accessor<ReturnType<typeof promptLayout>>
   onContentChange: () => void
   onCursorChange: () => void
@@ -322,30 +278,6 @@ export function PromptBody(props: {
         paddingRight={2}
         onSizeChange={props.onSizeChange}
       >
-        <Show when={props.layout().images > 0}>
-          <box width="100%" height={props.layout().images} flexDirection="row" gap={1}>
-            <For
-              each={props
-                .images()
-                .slice(0, 3)
-                .map((image) => image.uri)}
-            >
-              {(image, index) => (
-                <Preview
-                  id={`mini-prompt-image-${index()}`}
-                  source={image}
-                  rows={props.layout().images}
-                  theme={props.theme()}
-                />
-              )}
-            </For>
-            <Show when={props.images().length > 3}>
-              <text fg={props.theme().muted} wrapMode="none" truncate>
-                +{props.images().length - 3} more
-              </text>
-            </Show>
-          </box>
-        </Show>
         <textarea
           width="100%"
           minHeight={TEXTAREA_MIN_ROWS}
@@ -373,11 +305,6 @@ export function PromptBody(props: {
       </box>
     </box>
   )
-}
-
-/** Whether the terminal shows real pictures. The blocks that stand in for them say nothing in a few rows. */
-function drawsImages(renderer: CliRenderer) {
-  return resolveImageRenderProtocol("auto", renderer.capabilities, renderer.resolution !== null) !== "blocks"
 }
 
 export function createPromptState(input: PromptInput): PromptState {
@@ -431,9 +358,11 @@ export function createPromptState(input: PromptInput): PromptState {
         : [],
     ),
   )
-  const images = createMemo(() =>
-    (deduplicatePromptImages(attachments()) ?? []).filter((file) => file.uri.startsWith("data:image/")),
-  )
+  // The label of an attachment stands out from the words around it.
+  const syntax = SyntaxStyle.create(renderer.nativeScene)
+  const bold = syntax.registerStyle("attachment", { bold: true })
+  const labelStyle = (part: Mention) =>
+    part.type === "file" && ATTACHMENT_LABEL.test(part.source?.text.value ?? "") ? bold : undefined
   let clipboard: OwnedClipboardService | undefined
   let pasteQueue: Promise<void> | undefined
   let applyingPaste = false
@@ -616,13 +545,7 @@ export function createPromptState(input: PromptInput): PromptState {
   })
   const layout = createMemo(() => {
     term()
-    return promptLayout(
-      renderer.terminalHeight,
-      lines(),
-      visible() ? Math.max(1, options().length) : 0,
-      statusRows(),
-      images().length > 0 && !input.mono() && !shell() && (input.imagePreview ?? drawsImages(renderer)),
-    )
+    return promptLayout(renderer.terminalHeight, lines(), visible() ? Math.max(1, options().length) : 0, statusRows())
   })
   const menu = createMenuState({ count: () => options().length, limit: () => Math.max(1, layout().menu) })
 
@@ -743,6 +666,7 @@ export function createPromptState(input: PromptInput): PromptState {
         end,
         virtual: true,
         typeId: type,
+        styleId: labelStyle(item),
         data: item,
       })
       marks.set(id, idx)
@@ -844,6 +768,7 @@ export function createPromptState(input: PromptInput): PromptState {
     if (area && !area.isDestroyed) {
       draftCursor = area.cursorOffset
       area.off("line-info-change", scheduleRows)
+      area.syntaxStyle = null
     }
 
     area = next
@@ -854,6 +779,7 @@ export function createPromptState(input: PromptInput): PromptState {
     if (type === 0) {
       type = area.extmarks.registerType("run-direct-prompt-part")
     }
+    area.syntaxStyle = syntax
     area.on("line-info-change", scheduleRows)
     queueMicrotask(() => {
       if (!area || area.isDestroyed || !input.prompt()) {
@@ -900,7 +826,7 @@ export function createPromptState(input: PromptInput): PromptState {
       mime: file.uri.slice(5, file.uri.indexOf(";")),
       source: { type: "file", text: { start, end, value } },
     }
-    const id = area.extmarks.create({ start, end, virtual: true, typeId: type, data: part })
+    const id = area.extmarks.create({ start, end, virtual: true, typeId: type, styleId: labelStyle(part), data: part })
     marks.set(id, parts.length)
     parts.push(part)
     syncDraft()
@@ -1502,7 +1428,9 @@ export function createPromptState(input: PromptInput): PromptState {
     void clipboard?.dispose().catch(() => {})
     if (area && !area.isDestroyed) {
       area.off("line-info-change", scheduleRows)
+      area.syntaxStyle = null
     }
+    syntax.destroy()
   })
 
   createEffect(() => {
@@ -1559,7 +1487,6 @@ export function createPromptState(input: PromptInput): PromptState {
     selected: menu.selected,
     offset: menu.offset,
     rows: menu.rows,
-    images,
     layout,
     requestExit,
     onSubmit: () => onSubmit(),

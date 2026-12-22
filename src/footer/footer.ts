@@ -370,7 +370,6 @@ export class Footer implements FooterApi {
       quiet: () => this.miniSettings().tools === "hide",
       mono: () => this.miniSettings().mono,
       markdown: options.miniConfig.session?.markdown,
-      imagePreview: options.miniConfig.session?.image_preview === true,
     })
     this.width = renderer.terminalWidth
     this.restoring = options.restored !== undefined && !options.fullscreen
@@ -380,7 +379,6 @@ export class Footer implements FooterApi {
         mono: () => this.miniSettings().mono,
         agentColor: (agent) =>
           agentColor(this.theme().footer, this.agents(), agent ?? this.currentAgentID(), this.miniSettings().mono),
-        imagePreview: options.miniConfig.session?.image_preview === true,
         expand: () => this.expandKey(),
         held: this.restoring,
         onPrint: this.handlePrint,
