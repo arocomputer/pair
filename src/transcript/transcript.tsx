@@ -5,8 +5,7 @@
 // arrives whole. `TranscriptView` lays out only the entries on screen and about a screen above and below it, so a
 // resize or a long session costs what one screen does. It follows the end while you are there; scroll up and the
 // entry at the top stays put while new rows arrive below.
-import { MouseButton, type ColorInput, type ImageRenderable, type MouseEvent, type Renderable } from "@opentui/core"
-import { useRenderer } from "@opentui/solid"
+import { MouseButton, type ColorInput, type MouseEvent, type Renderable } from "@opentui/core"
 import {
   For,
   Match,
@@ -17,17 +16,20 @@ import {
   createSignal,
   on,
   onCleanup,
-  onMount,
   type Accessor,
   type JSX,
 } from "solid-js"
 import { Keymap } from "../context/keymap"
 import { entryBody, entryCanStream, entryDone } from "./body"
 import { entryLook } from "./style"
-import { EntryContent, MARKS, MONO_MARKS, sameEntryGroup, separatorRows, userLine } from "./entry"
+import { activityRows, opens } from "../chat/activity"
+import { ARMS, MONO_ARMS } from "./activity"
+import { EntryContent, MARKS, MONO_MARKS, sameEntryGroup, separatorRows } from "./entry"
 import { entrySplashLayout, paint } from "./splash"
 import { monoText } from "../chat/mono"
+import { ATTACHMENT_LABEL } from "../prompt/attachment"
 import { todoMarker } from "../base/todo"
+import { useTerminalDimensions } from "../base/dimensions"
 import type { MiniTheme } from "../chat/theme"
 import type { EntryBody, ScrollbackOptions, Step, StreamCommit, TurnSummary } from "../chat/types"
 
@@ -58,12 +60,13 @@ export class Transcript {
   private setItems: (fn: (items: Item[]) => Item[]) => void
   private next = 0
   private tail: StreamCommit | undefined
-  private rendered: StreamCommit | undefined
+  private rendered: { commit: StreamCommit; body?: EntryBody } | undefined
   private active: Active | undefined
 
   constructor(
     private options: {
       shellOutput: () => boolean
+      quiet?: () => boolean
       mono: () => boolean
       markdown?: ScrollbackOptions["markdown"]
     },
@@ -79,18 +82,21 @@ export class Transcript {
   }
 
   public append(commit: StreamCommit): void {
+    // Its message has said all there is to show.
+    if (commit.mentioned) return
     const same = sameEntryGroup(this.tail, commit)
     if (!same || commit.image) this.finish()
     this.tail = commit
 
     if (commit.summary) {
       this.push({ gap: 1, summary: commit.summary, ...fixed(commit) })
-      this.rendered = commit
+      this.rendered = { commit }
       return
     }
 
     const body = entryBody(commit, {
       shellOutput: this.options.shellOutput(),
+      quiet: this.options.quiet?.(),
       mono: this.options.mono(),
       markdown: this.options.markdown,
     })
@@ -99,7 +105,7 @@ export class Transcript {
       return
     }
 
-    if (body.type !== "structured" && entryCanStream(commit, body)) {
+    if (body.type !== "structured" && body.type !== "activity" && entryCanStream(commit, body)) {
       const active = this.active
       if (!active || !sameEntryGroup(active.item.commit(), commit) || active.item.body().type !== body.type) {
         this.finish()
@@ -108,7 +114,7 @@ export class Transcript {
       const current = this.active!
       current.content += body.content
       current.set(commit, { ...body, content: current.content } as EntryBody)
-      if (current.content.trim()) this.rendered = commit
+      if (current.content.trim()) this.rendered = { commit, body }
       if (entryDone(commit)) this.finish()
       return
     }
@@ -116,7 +122,7 @@ export class Transcript {
     if (same) this.finish()
     const gap = this.gap(commit, body)
     this.push({ gap, ...fixed(commit, staticBody(commit, body, gap)) })
-    this.rendered = commit
+    this.rendered = { commit, body }
   }
 
   /** Ends the reply that is streaming, so its last block is drawn as final. */
@@ -133,16 +139,20 @@ export class Transcript {
     this.setItems(() => [])
   }
 
-  /** The blank rows a one-row tool result would get now, so a running call is drawn where its result will be. */
-  public toolGap(): number {
+  /**
+   * The blank rows a one-row tool result would get now, so a running call is drawn where its result will be. An
+   * activity stands apart from whatever is above it.
+   */
+  public toolGap(activity = false): number {
     if (this.active?.content.trim()) return 1
+    if (activity) return this.items().length > 0 ? 1 : 0
     const row: StreamCommit = { kind: "tool", source: "tool", text: "", phase: "final", partID: "live" }
     const body: EntryBody = { type: "structured", snapshot: { kind: "steps", items: [{ mark: "done", title: "" }] } }
     return this.gap(row, body)
   }
 
   private gap(commit: StreamCommit, body: EntryBody): number {
-    if (this.rendered) return separatorRows(this.rendered, commit, body)
+    if (this.rendered) return separatorRows(this.rendered.commit, commit, body, this.rendered.body)
     return this.items().length > 0 ? 1 : 0
   }
 
@@ -184,10 +194,28 @@ function staticBody(commit: StreamCommit, body: EntryBody, gap: number): EntryBo
   return { ...body, content: body.content.replace(/^\n/, "") }
 }
 
+/** The name an entry opens and closes by, or nothing when all of it shows. A running activity has the same one. */
+export function openKey(item: Item): string | undefined {
+  const body = item.body()
+  if (body.type === "activity") return body.open || !opens(body.activity) ? undefined : body.activity.id
+  if (body.type !== "structured" || body.snapshot.kind !== "steps") return
+  return body.snapshot.items.some((step) => step.hidden) ? item.commit().partID : undefined
+}
+
 /** The words an entry shows, to find it by. */
 export function itemText(item: Item): string {
   const body = item.body()
   if (body.type === "none") return ""
+  if (body.type === "activity") {
+    const { commands, looks, thought } = body.activity
+    return [
+      thought?.text,
+      ...looks.flatMap((look) => ("input" in look.state ? Object.values(look.state.input).map(String) : [])),
+      ...commands.flatMap((command) => [command.command, command.output]),
+    ]
+      .filter(Boolean)
+      .join("\n")
+  }
   if (body.type !== "structured") return body.content
   const snapshot = body.snapshot
   if (snapshot.kind === "steps")
@@ -202,7 +230,7 @@ export function itemText(item: Item): string {
  * The chat as plain text in its colours, for the terminal's own screen when Mini closes: there the terminal wraps and
  * keeps it like any other output. Replies print as the Markdown they were written in, tool calls as their rows.
  */
-export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean): string {
+export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean, width = 80): string {
   const plain = (text: string) => (mono ? monoText(text) : text)
   const muted = (text: string) => paint(plain(text), theme.block.muted, { mono })
   const step = (item: Step) => [
@@ -231,6 +259,19 @@ export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean): 
     const body = item.body()
     if (commit.compaction) return [muted(`-- ${commit.text} --`)]
     if (body.type === "none") return []
+    if (body.type === "activity")
+      return activityRows(body.activity, { width: width - (mono ? 4 : 0), now: Date.now() }).map((row) => {
+        const failed = row.mark === "failed"
+        const mark = !row.mark ? "" : mono ? (failed ? "! " : "* ") : "● "
+        const arm = row.arm ? (mono ? MONO_ARMS : ARMS)[row.arm] : ""
+        const tones = { text: theme.block.text, muted: theme.block.muted, error: theme.entry.error.body }
+        return (
+          " ".repeat(row.indent) +
+          (mark ? paint(mark, failed ? tones.error : tones.muted, { mono }) : "") +
+          (arm ? paint(arm, tones.muted, { mono }) : "") +
+          row.spans.map((span) => paint(plain(span.text), tones[span.tone], { mono })).join("")
+        )
+      })
     const color = entryLook(commit, theme.entry).fg
     if (body.type === "structured") {
       const snapshot = body.snapshot
@@ -245,7 +286,14 @@ export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean): 
     const lines = body.content.replace(/\n+$/, "").split("\n")
     if (commit.kind !== "user") return lines.map((line) => paint(plain(line), color, { mono }))
     const bar = paint(mono ? "| " : "┃ ", theme.footer.categorical[0], { mono })
-    return lines.map((line) => bar + paint(plain(line), color, { mono }))
+    return lines.map(
+      (line) =>
+        bar +
+        line
+          .split(ATTACHMENT_LABEL)
+          .map((part, index) => part && paint(plain(part), color, { mono, bold: index % 2 === 1 }))
+          .join(""),
+    )
   }
   const text = items.flatMap((item) => {
     const lines = rows(item)
@@ -261,27 +309,51 @@ export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean): 
 type Mode = { follow: true } | { follow: false; anchor: number; y: number }
 
 /**
- * Draws the transcript into the rows it is given. `tail` goes after the last entry: the reply that is held back and the
- * calls that are running. `keys` says whether the scroll keys belong to it now. A drag that selects text copies it.
+ * Draws the transcript. It is as tall as its entries until it fills the screen, so the prompt sits right below them.
+ * `tail` goes after the last entry: the reply that is held back and the calls that are running. `keys` says whether the
+ * scroll keys belong to it now. A drag that selects text copies it.
  */
 export function TranscriptView(props: {
   transcript: Transcript
   theme: Accessor<MiniTheme>
   mono: boolean
   agentColor: (agent: string | undefined) => ColorInput
-  // Sent and shown images are drawn, not only named.
-  imagePreview: boolean
+  /** Rows of the screen that belong to the footer. The rest is the most this takes. */
+  footer: Accessor<number>
+  /** A turn is running. Until it ends the view gives no rows back, or the prompt would jump up at every result. */
+  busy: Accessor<boolean>
   tail: () => JSX.Element
   keys: Accessor<boolean>
   onSelect: () => void
   // An entry to bring to the top of the screen, each time it is set.
   reveal?: Accessor<number | undefined>
+  /** The entries that are open, by `openKey`. */
+  opened: Accessor<ReadonlySet<string>>
+  onOpen: (key: string) => void
+  // Gives the function that opens or closes an entry, or what `tail` draws, and keeps its first row where it is.
+  bindToggle?: (toggle: (key: string) => void) => void
+  /** The mouse is Mini's, so a click opens what holds more. */
+  mouse: boolean
+  // The key that opens the last entry that holds more.
+  expand?: string
 }) {
-  const [size, setSize] = createSignal({ width: 0, height: 0 })
+  const term = useTerminalDimensions()
+  const [width, setWidth] = createSignal(0)
+  const room = createMemo(() => Math.max(0, term().height - props.footer()))
+  // The rows it keeps while a turn runs.
+  const [kept, setKept] = createSignal(0)
   const [mode, setMode] = createSignal<Mode>({ follow: true })
+  createEffect(() => {
+    const empty = props.transcript.items().length === 0
+    if (!props.busy() || empty) setKept(0)
+    // Another chat starts at its own end, also when this one was scrolled.
+    if (empty) setMode({ follow: true })
+  })
   const [measured, setMeasured] = createSignal(0)
   // Heights at the current width, from the last layout. Entries off screen keep theirs until the width changes.
   const heights = new Map<number, number>()
+  const nodes = new Map<number, Renderable>()
+  let root: Renderable | undefined
   let tailNode: Renderable | undefined
   let tailHeight = 0
   let measuring = false
@@ -303,7 +375,7 @@ export function TranscriptView(props: {
     measured()
     const items = props.transcript.items()
     const current = mode()
-    const rows = size().height
+    const rows = room()
     const at = current.follow ? items.length : boundary(items, current.anchor)
     const y = current.follow ? rows : current.y
     // One screen past what shows each way, counting an entry not yet laid out as one row.
@@ -323,7 +395,7 @@ export function TranscriptView(props: {
   /** Moves the chat by `delta` rows, positive to see earlier ones. */
   const scroll = (delta: number) => {
     const items = props.transcript.items()
-    const rows = size().height
+    const rows = room()
     const current = mode()
     const sum = (list: Item[]) => list.reduce((total, item) => total + (height(item.id) ?? Infinity), 0)
     if (current.follow && (delta <= 0 || sum(items) + tailHeight <= rows)) return
@@ -355,6 +427,25 @@ export function TranscriptView(props: {
     setMode({ follow: false, anchor: (items[0]?.id ?? 0) + at, y })
   }
 
+  const toggle = (key: string) => {
+    const items = props.transcript.items()
+    const item = items.find((item) => openKey(item) === key)
+    const node = item ? nodes.get(item.id) : tailNode
+    const y = node && root ? node.y - root.y : 0
+    const last = items.at(-1)
+    setKept(0)
+    setMode({ follow: false, anchor: item?.id ?? (last ? last.id + 1 : 0), y: y >= 0 && y < room() ? y : 0 })
+    props.onOpen(key)
+  }
+  props.bindToggle?.(toggle)
+
+  // Fewer rows may put it past the first entry or back at the end.
+  createEffect(
+    on(room, () => {
+      if (!mode().follow) queueMicrotask(() => scroll(0))
+    }),
+  )
+
   const top = () => {
     const first = props.transcript.items()[0]
     if (!first) return
@@ -377,19 +468,19 @@ export function TranscriptView(props: {
   Keymap.createLayer(() => ({
     enabled: props.keys(),
     commands: [
-      { id: "session.page.up", title: "Scroll up a page", group: "Session", run: () => scroll(size().height - 2) },
-      { id: "session.page.down", title: "Scroll down a page", group: "Session", run: () => scroll(2 - size().height) },
+      { id: "session.page.up", title: "Scroll up a page", group: "Session", run: () => scroll(room() - 2) },
+      { id: "session.page.down", title: "Scroll down a page", group: "Session", run: () => scroll(2 - room()) },
       {
         id: "session.half.page.up",
         title: "Scroll up half a page",
         group: "Session",
-        run: () => scroll(Math.floor(size().height / 2)),
+        run: () => scroll(Math.floor(room() / 2)),
       },
       {
         id: "session.half.page.down",
         title: "Scroll down half a page",
         group: "Session",
-        run: () => scroll(-Math.floor(size().height / 2)),
+        run: () => scroll(-Math.floor(room() / 2)),
       },
       { id: "session.line.up", title: "Scroll up a line", group: "Session", run: () => scroll(1) },
       { id: "session.line.down", title: "Scroll down a line", group: "Session", run: () => scroll(-1) },
@@ -404,6 +495,10 @@ export function TranscriptView(props: {
       flexShrink={0}
       flexDirection="column"
       paddingTop={item.gap}
+      ref={(node: Renderable) => {
+        nodes.set(item.id, node)
+        onCleanup(() => nodes.get(item.id) === node && nodes.delete(item.id))
+      }}
       onSizeChange={function () {
         if (heights.get(item.id) === this.height) return
         heights.set(item.id, this.height)
@@ -415,8 +510,12 @@ export function TranscriptView(props: {
         theme={props.theme}
         mono={props.mono}
         agentColor={props.agentColor}
-        imagePreview={props.imagePreview}
-        rows={() => Math.max(1, Math.floor(size().height / 2))}
+        width={width() || undefined}
+        expand={props.expand}
+        open={props.opened().has(openKey(item) ?? "")}
+        onToggle={
+          props.mouse && item.body().type === "activity" && openKey(item) ? () => toggle(openKey(item)!) : undefined
+        }
       />
     </box>
   )
@@ -429,6 +528,8 @@ export function TranscriptView(props: {
       ref={(node: Renderable) => (tailNode = node)}
       onSizeChange={function () {
         tailHeight = this.height
+        // What opened or closed in it may put the end back on screen.
+        if (!mode().follow) remeasure()
       }}
     >
       {(() => {
@@ -444,16 +545,18 @@ export function TranscriptView(props: {
   return (
     <box
       width="100%"
-      flexGrow={1}
       flexShrink={1}
       minHeight={0}
       overflow="hidden"
       position="relative"
+      flexDirection="column"
+      justifyContent={view().follow ? "flex-end" : "flex-start"}
+      ref={(node: Renderable) => (root = node)}
       onSizeChange={function () {
-        const previous = size()
-        if (previous.width !== this.width) heights.clear()
-        setSize({ width: this.width, height: this.height })
-        if (!mode().follow) queueMicrotask(() => scroll(0))
+        if (width() === this.width) return
+        heights.clear()
+        setKept(0)
+        setWidth(this.width)
       }}
       onMouseScroll={(event: MouseEvent) => {
         const direction = event.scroll?.direction
@@ -464,20 +567,32 @@ export function TranscriptView(props: {
         if (event.button === MouseButton.LEFT && event.isDragging) props.onSelect()
       }}
     >
-      {/* Entries above the anchor hang from it; when following, the anchor is the bottom row. A short chat starts at the top. */}
-      <box
-        position="absolute"
-        left={0}
-        width="100%"
-        bottom={size().height - view().y}
-        minHeight={view().follow ? size().height : 0}
-        flexDirection="column"
-      >
-        <For each={view().above}>{entry}</For>
-        <Show when={view().follow}>{tail()}</Show>
+      {/* Following, the chat is as tall as its entries, and what does not fit is cut at the top. Scrolled, the entries
+          above the anchor hang from its row, and the ones below it start there. */}
+      <box width="100%" flexShrink={0} height={view().follow ? "auto" : 0} marginTop={view().follow ? 0 : view().y}>
+        <box
+          position={view().follow ? "relative" : "absolute"}
+          left={0}
+          bottom={0}
+          width="100%"
+          minHeight={view().follow ? Math.min(kept(), room()) : 0}
+          flexDirection="column"
+        >
+          <box
+            width="100%"
+            flexShrink={0}
+            flexDirection="column"
+            onSizeChange={function () {
+              if (props.busy() && view().follow) setKept((rows) => Math.max(rows, this.height))
+            }}
+          >
+            <For each={view().above}>{entry}</For>
+            <Show when={view().follow}>{tail()}</Show>
+          </box>
+        </box>
       </box>
       <Show when={!view().follow}>
-        <box position="absolute" left={0} width="100%" top={view().y} flexDirection="column">
+        <box width="100%" flexShrink={0} flexDirection="column">
           <For each={view().below}>{entry}</For>
           <Show when={view().end}>{tail()}</Show>
         </box>
@@ -491,43 +606,39 @@ export function TranscriptView(props: {
   )
 }
 
-/** One entry as it looks: its banner, summary, picture or content, without the blank rows above it. */
+/** One entry as it looks: its banner, summary or content, without the blank rows above it. */
 export function Entry(props: {
   item: Item
   theme: Accessor<MiniTheme>
   mono: boolean
   agentColor: (agent: string | undefined) => ColorInput
-  imagePreview: boolean
-  /** The most rows a picture takes. */
-  rows: () => number
+  /** Columns to draw in, when they are not the terminal's. */
+  width?: number
+  // The key that opens an entry in full, named where rows were left out.
+  expand?: string
+  /** Nothing of it is left out. */
+  open?: boolean
+  onToggle?: () => void
 }) {
   const item = props.item
+  const body = createMemo(() =>
+    props.open ? entryBody(item.commit(), { shellOutput: true, mono: props.mono }) : item.body(),
+  )
   return (
     <Switch
       fallback={
         <EntryContent
           commit={item.commit()}
-          body={item.body()}
+          body={body()}
           streaming={item.streaming()}
           theme={props.theme()}
-          opts={{ mono: props.mono, agentColor: props.agentColor }}
+          opts={{ mono: props.mono, agentColor: props.agentColor, width: props.width, expand: props.expand }}
+          onToggle={props.onToggle}
         />
       }
     >
       <Match when={item.splash}>{(splash) => <Splash {...splash()} theme={props.theme} mono={props.mono} />}</Match>
       <Match when={item.summary}>{(summary) => <Summary {...summary()} theme={props.theme} mono={props.mono} />}</Match>
-      <Match when={props.imagePreview && !props.mono && item.commit().image}>
-        {(source) => (
-          <Picture
-            source={source()}
-            commit={item.commit()}
-            body={item.body()}
-            theme={props.theme}
-            agentColor={props.agentColor}
-            rows={props.rows}
-          />
-        )}
-      </Match>
     </Switch>
   )
 }
@@ -566,74 +677,6 @@ function Summary(props: TurnSummary & { theme: Accessor<MiniTheme>; mono: boolea
           {dot()} {props.model} {dot()} {props.duration}
         </span>
       </text>
-    </box>
-  )
-}
-
-/**
- * An image with its caption above it, fitted to the width and to `rows`, and never enlarged past its own pixels. A sent
- * one stands inside the line of its message. One that cannot be decoded says so under its caption.
- */
-function Picture(props: {
-  source: string
-  commit: StreamCommit
-  body: EntryBody
-  theme: Accessor<MiniTheme>
-  agentColor: (agent: string | undefined) => ColorInput
-  rows: Accessor<number>
-}) {
-  const renderer = useRenderer()
-  let image: ImageRenderable | undefined
-  let width = 0
-  const [size, setSize] = createSignal<{ width: number; height: number }>()
-  const [failed, setFailed] = createSignal(false)
-  const fit = () => {
-    const native = image?.image
-    if (!image || !native) return
-    const cells = renderer.resolution
-    const fitted = image.getFittedSize(
-      Math.min(width, cells?.width ? Math.max(1, Math.floor((native.width * renderer.width) / cells.width)) : Infinity),
-      Math.min(
-        props.rows(),
-        cells?.height ? Math.max(1, Math.floor((native.height * renderer.height) / cells.height)) : Infinity,
-      ),
-      image.cellAspectRatio,
-    )
-    setSize(fitted.width > 0 && fitted.height > 0 ? fitted : undefined)
-  }
-  onMount(() => {
-    void image?.loadPromise?.then(() => {
-      if (image?.image) return fit()
-      setFailed(true)
-    })
-  })
-  const style = () => entryLook(props.commit, props.theme().entry)
-  const caption = () => (props.body.type === "text" ? props.body.content : "") + (failed() ? "\nNo preview" : "")
-  return (
-    <box
-      width="100%"
-      flexDirection="column"
-      {...(props.commit.kind === "user" ? userLine(props.commit, props.theme(), { agentColor: props.agentColor }) : {})}
-      onSizeChange={function () {
-        const inner = Math.max(1, this.width - (props.commit.kind === "user" ? 2 : 0))
-        if (inner === width) return
-        width = inner
-        fit()
-      }}
-    >
-      <text width="100%" wrapMode="word" fg={style().fg} attributes={style().attrs}>
-        {caption()}
-      </text>
-      <image
-        ref={(node: ImageRenderable) => (image = node)}
-        source={props.source}
-        fit="fit"
-        alignSelf="flex-start"
-        flexShrink={0}
-        visible={size() !== undefined}
-        width={size()?.width ?? 0}
-        height={size()?.height ?? 0}
-      />
     </box>
   )
 }

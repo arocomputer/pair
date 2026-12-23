@@ -326,7 +326,8 @@ describe("V2 mini transport", () => {
       {
         kind: "user",
         source: "system",
-        text: "remote.png",
+        text: image.mention.text,
+        mentioned: true,
         image: "data:image/png;base64,c2VydmVy",
         messageID: pending.id,
         partID: "image:0",
@@ -335,7 +336,8 @@ describe("V2 mini transport", () => {
       {
         kind: "user",
         source: "system",
-        text: image.name,
+        text: image.mention.text,
+        mentioned: true,
         image: "data:image/png;base64,cG5n",
         messageID: pending.id,
         partID: "image:1",
@@ -620,6 +622,13 @@ describe("V2 mini transport", () => {
       durable: durable("ses_1", 3, 2),
       data: { ...call, content: [{ type: "text", text: "file" }], metadata: {}, executed: true },
     })
+    events.push({
+      id: "evt_5",
+      created: 5,
+      type: "session.execution.succeeded",
+      durable: durable("ses_1", 4),
+      data: { sessionID: "ses_1" },
+    })
     while (!ui.commits.some((commit) => commit.kind === "tool")) await Bun.sleep(0)
 
     expect(ui.commits.map((commit) => commit.kind)).toEqual(["assistant", "tool"])
@@ -827,7 +836,9 @@ describe("V2 mini transport", () => {
       ui.commits
         .filter((commit) => commit.kind === "user" || commit.kind === "assistant" || commit.kind === "tool")
         .map((commit) => commit.text),
-    ).toEqual(["what happened", "Done."])
+    ).toEqual(["what happened", "", "Done."])
+    // What it read is kept for when tools are shown, without the words around it.
+    expect(ui.commits.flatMap((commit) => commit.activity?.looks ?? [])).toHaveLength(1)
     await transport.close()
   })
 
@@ -2207,10 +2218,10 @@ describe("V2 mini transport", () => {
       footer: ui.api,
     })
 
-    expect(ui.commits.map((item) => item.text)).toEqual([
-      "Thinking: first thought",
+    expect(ui.commits.map((item) => item.activity?.thought?.text ?? item.text)).toEqual([
+      "first thought",
       "first answer",
-      "Thinking: second thought",
+      "second thought",
       "second answer",
     ])
     await transport.close()
@@ -2240,9 +2251,8 @@ describe("V2 mini transport", () => {
       },
     })
     await Bun.sleep(0)
-
-    expect(ui.commits.at(-1)?.text).toBe("Thinking: considering")
     await transport.close()
+    expect(ui.commits.at(-1)?.activity?.thought?.text).toBe("considering")
   })
 
   test("tracks repeated root call IDs independently across assistant messages", async () => {
@@ -2295,17 +2305,11 @@ describe("V2 mini transport", () => {
     }
     await Bun.sleep(0)
 
-    const commits = ui.commits.filter((item) => item.part?.id === "call_repeated")
-    expect(commits.map((item) => [item.messageID, item.phase])).toEqual([
-      ["msg_tool_one", "final"],
-      ["msg_tool_two", "final"],
-    ])
-    expect(
-      commits
-        .filter((item) => item.phase === "final")
-        .map((item) => (item.part?.state.status === "streaming" ? undefined : item.part?.state.input)),
-    ).toEqual([{ command: "echo 1" }, { command: "echo 2" }])
     await transport.close()
+    expect(ui.commits.flatMap((item) => item.activity?.commands ?? []).map((item) => item.command)).toEqual([
+      "echo 1",
+      "echo 2",
+    ])
   })
 
   test("prints a failed call once, with what it had already reported", async () => {
@@ -2372,15 +2376,20 @@ describe("V2 mini transport", () => {
     })
     await Bun.sleep(0)
 
-    const commits = ui.commits.filter((item) => item.part?.id === "call_progress")
-    expect(commits.map((item) => [item.phase, item.text, item.toolState])).toEqual([["final", "boom", "error"]])
-    expect(commits.at(-1)?.part?.state).toMatchObject({
-      status: "error",
-      metadata: { checkpoint: 1 },
-      content: [{ type: "text", text: "partial" }],
-    })
     await transport.close()
+    expect(ui.commits.flatMap((item) => item.activity?.commands ?? [])).toMatchObject([
+      { command: "printf partial && false", status: "failed", output: "partial" },
+    ])
   })
+
+  const execution = (id: string, type: "started" | "succeeded") =>
+    ({
+      id,
+      created: 1,
+      type: `session.execution.${type}`,
+      durable: durable("ses_1"),
+      data: { sessionID: "ses_1" },
+    }) as StreamEvent
 
   // Sends one tool call: its start, its input and, unless it keeps running, its end.
   const toolEvents = (
@@ -2440,14 +2449,81 @@ describe("V2 mini transport", () => {
     toolEvents(events, "run", "shell", { command: "ls" })
     await Bun.sleep(0)
 
-    expect(ui.commits.map((item) => item.explored?.map((part) => part.id) ?? item.part?.id)).toEqual([
-      ["one", "two", "bad", "three"],
-      "run",
-    ])
+    // A read that failed stands apart, without ending the row.
+    const seen = ui.commits.map((item) => item.activity?.looks.map((part) => part.id) ?? item.part?.id)
+    expect(seen).toEqual(["bad", ["one", "two", "three"]])
     await transport.close()
   })
 
-  test("prints every read on its own when all output is shown", async () => {
+  test("a thought that OpenCode ends only after the reply began prints once", async () => {
+    const events = feed()
+    events.push(connected())
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: sdk({ streams: [events] }),
+      sessionID: "ses_1",
+      thinking: () => true,
+      footer: ui.api,
+    })
+    const data = { sessionID: "ses_1", assistantMessageID: "msg_1", ordinal: 0 }
+    const push = (type: string, extra: object) =>
+      events.push({
+        id: `evt_${type}`,
+        created: 1,
+        type,
+        durable: durable("ses_1"),
+        data: { ...data, ...extra },
+      } as StreamEvent)
+    push("session.reasoning.delta", { delta: "why" })
+    push("session.text.delta", { delta: "Because." })
+    push("session.reasoning.ended", { text: "why" })
+    await Bun.sleep(0)
+    await transport.close()
+    expect(ui.commits.map((item) => item.activity?.thought?.text ?? item.text)).toEqual(["why", "Because."])
+  })
+
+  test("a thought that went by while thinking was hidden does not turn up once it is shown", async () => {
+    const [first, second] = [feed(), feed()]
+    first.push(connected())
+    second.push(connected())
+    const messages: SessionMessages = []
+    const ui = footer()
+    let thinking = false
+    const transport = await createTransport({
+      sdk: sdk({ streams: [first, second], messages: { ses_1: messages } }),
+      sessionID: "ses_1",
+      thinking: () => thinking,
+      footer: ui.api,
+    })
+    const data = { sessionID: "ses_1", assistantMessageID: "msg_1", ordinal: 0 }
+    first.push({
+      id: "evt_thought",
+      created: 1,
+      type: "session.reasoning.ended",
+      durable: durable("ses_1"),
+      data: { ...data, text: "why" },
+    })
+    await Bun.sleep(0)
+    thinking = true
+    messages.push({
+      id: "msg_1",
+      type: "assistant",
+      agent: "build",
+      model: { providerID: "test", id: "model" },
+      content: [
+        { type: "reasoning", text: "why" },
+        { type: "text", text: "Because." },
+      ],
+      time: { created: 1, completed: 2 },
+    })
+    // Reconnecting reads the stored messages again.
+    first.close()
+    while (!ui.commits.some((item) => item.text === "Because.")) await Bun.sleep(5)
+    await transport.close()
+    expect(ui.commits.flatMap((item) => item.activity?.thought ?? [])).toEqual([])
+  })
+
+  test("a read before a separate edit of the same file stays", async () => {
     const events = feed()
     events.push(connected())
     const ui = footer()
@@ -2455,14 +2531,285 @@ describe("V2 mini transport", () => {
       sdk: sdk({ streams: [events] }),
       sessionID: "ses_1",
       thinking: () => false,
-      fullTools: () => true,
       footer: ui.api,
     })
-    toolEvents(events, "one", "read", { path: "a.ts" })
-    toolEvents(events, "two", "read", { path: "b.ts" })
+    toolEvents(events, "look", "read", { path: "a.ts" })
+    toolEvents(events, "change", "edit", { path: "a.ts" })
     await Bun.sleep(0)
-    expect(ui.commits.map((item) => item.part?.id)).toEqual(["one", "two"])
+    expect(ui.commits.map((item) => item.activity?.looks[0]?.id ?? item.part?.id)).toEqual(["look", "change"])
     await transport.close()
+  })
+
+  test("a chat opened while a command runs shows it with the time and output it has so far", async () => {
+    const events = feed()
+    events.push(connected())
+    const client = sdk({
+      streams: [events],
+      active: () => ({ ses_1: { type: "running" } }),
+      messages: {
+        ses_1: [
+          {
+            id: "msg_work",
+            type: "assistant",
+            agent: "build",
+            model: { providerID: "test", id: "model" },
+            content: [toolPart("shell", { status: "running", input: { command: "bun test" }, metadata: {} }, "run")],
+            time: { created: 1 },
+          },
+        ],
+      },
+    })
+    const started = Date.now() - 60_000
+    const shell = {
+      id: "sh_1",
+      status: "running",
+      command: "bun test",
+      metadata: { sessionID: "ses_1", callID: "run" },
+      time: { started },
+    }
+    spyOn(client.shell, "list").mockImplementation(() => ok({ data: [shell] }) as never)
+    spyOn(client.shell, "output").mockImplementation(
+      () => ok({ data: { output: "3 pass", cursor: 6, size: 6, truncated: false } }) as never,
+    )
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: client,
+      sessionID: "ses_1",
+      thinking: () => false,
+      replay: true,
+      footer: ui.api,
+    })
+    const command = () => ui.events.findLast((event) => event.type === "stream.tools")?.activity?.commands[0]
+    for (let tries = 0; !command()?.output && tries < 200; tries++) await Bun.sleep(5)
+    expect(command()).toMatchObject({ status: "running", started, output: "3 pass" })
+    await transport.close()
+  })
+
+  test("what printed is not shown as running while the next activity starts", async () => {
+    const events = feed()
+    events.push(connected())
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: sdk({ streams: [events] }),
+      sessionID: "ses_1",
+      thinking: () => true,
+      footer: ui.api,
+    })
+    events.push(execution("evt_go", "started"))
+    toolEvents(events, "run", "shell", { command: "ls" })
+    const shown = () => ui.events.findLast((event) => event.type === "stream.tools")
+    while (!shown()?.activity) await Bun.sleep(5)
+    events.push({
+      id: "evt_thought",
+      created: 4,
+      type: "session.reasoning.started",
+      durable: durable("ses_1"),
+      data: { sessionID: "ses_1", assistantMessageID: "msg_tools", ordinal: 0 },
+    })
+    while (ui.commits.length === 0) await Bun.sleep(0)
+    expect(shown()?.activity).toBeUndefined()
+    await transport.close()
+  })
+
+  test("a command that runs when its turn is interrupted says it was stopped", async () => {
+    const events = feed()
+    events.push(connected())
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: sdk({ streams: [events] }),
+      sessionID: "ses_1",
+      thinking: () => false,
+      footer: ui.api,
+    })
+    toolEvents(events, "run", "shell", { command: "bun test" }, "running")
+    events.push({
+      id: "evt_stop",
+      created: 4,
+      type: "session.execution.interrupted",
+      durable: durable("ses_1"),
+      data: { sessionID: "ses_1", reason: "user" },
+    })
+    await Bun.sleep(0)
+    expect(ui.commits.flatMap((item) => item.activity?.commands ?? [])).toMatchObject([
+      { status: "failed", detail: "stopped" },
+    ])
+    await transport.close()
+  })
+
+  test("commands in a row print as one entry once the model says something", async () => {
+    const events = feed()
+    events.push(connected())
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: sdk({ streams: [events] }),
+      sessionID: "ses_1",
+      thinking: () => false,
+      footer: ui.api,
+    })
+    toolEvents(events, "one", "shell", { command: "git status" })
+    toolEvents(events, "two", "shell", { command: "bun test" }, "failed")
+    toolEvents(events, "read", "read", { path: "a.ts" })
+    await Bun.sleep(0)
+    expect(ui.commits).toEqual([])
+    events.push({
+      id: "evt_said",
+      created: 4,
+      type: "session.text.delta",
+      data: { sessionID: "ses_1", assistantMessageID: "msg_tools", ordinal: 0, delta: "Done." },
+    })
+    await Bun.sleep(0)
+    expect(ui.commits.map((item) => item.text)).toEqual(["", "Done."])
+    expect(ui.commits[0]!.activity).toMatchObject({
+      commands: [{ status: "done" }, { status: "failed", output: "no" }],
+      looks: [{ id: "read" }],
+    })
+    await transport.close()
+  })
+
+  test("what prints while a command runs goes above its entry, which still says how it ended", async () => {
+    const events = feed()
+    events.push(connected())
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: sdk({ streams: [events] }),
+      sessionID: "ses_1",
+      thinking: () => false,
+      footer: ui.api,
+    })
+    const call = (id: string) => ({ sessionID: "ses_1", assistantMessageID: "msg_tools", id, executed: true })
+    toolEvents(events, "test", "shell", { command: "bun test" }, "running")
+    toolEvents(events, "shot", "read", { path: "shot.png" }, "running")
+    events.push({
+      id: "evt_shot_end",
+      created: 3,
+      type: "session.tool.success",
+      durable: durable("ses_1", 0, 2),
+      data: {
+        ...call("shot"),
+        metadata: {},
+        content: [{ type: "file", uri: "data:image/png;base64,cG5n", mime: "image/png", name: "shot.png" }],
+      },
+    })
+    // A script with a syntax error, which made no calls.
+    toolEvents(events, "script", "execute", { code: "(" }, "failed")
+    events.push({
+      id: "evt_test_end",
+      created: 4,
+      type: "session.tool.failed",
+      durable: durable("ses_1", 0, 2),
+      data: { ...call("test"), metadata: {}, error: { type: "unknown", message: "2 fail" } },
+    })
+    await Bun.sleep(0)
+    await transport.close()
+
+    expect(
+      ui.commits.map(
+        (item) =>
+          item.activity?.commands.map((command) => [command.command, command.status, command.output]) ??
+          (item.image ? "image" : item.part?.id),
+      ),
+    ).toEqual(["image", "script", [["bun test", "failed", "2 fail"]]])
+  })
+
+  test("a thought while a command runs goes above its entry, which still says how it ended", async () => {
+    const events = feed()
+    events.push(connected())
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: sdk({ streams: [events] }),
+      sessionID: "ses_1",
+      thinking: () => true,
+      footer: ui.api,
+    })
+    const push = (type: string, created: number, extra: object) =>
+      events.push({
+        id: `evt_${type}`,
+        created,
+        type,
+        durable: durable("ses_1", created),
+        data: { sessionID: "ses_1", assistantMessageID: "msg_tools", ...extra },
+      } as StreamEvent)
+    toolEvents(events, "test", "shell", { command: "bun test" }, "running")
+    push("session.reasoning.started", 4000, { ordinal: 0 })
+    push("session.reasoning.delta", 5000, { ordinal: 0, delta: "why" })
+    push("session.reasoning.ended", 9000, { ordinal: 0, text: "why" })
+    push("session.tool.failed", 9500, {
+      id: "test",
+      executed: true,
+      metadata: {},
+      error: { type: "unknown", message: "2 fail" },
+    })
+    await Bun.sleep(0)
+    await transport.close()
+
+    expect(ui.commits.map((item) => item.activity)).toMatchObject([
+      { thought: { text: "why", started: 4000, ended: 9000 }, commands: [] },
+      { commands: [{ command: "bun test", status: "failed", output: "2 fail" }] },
+    ])
+  })
+  test("a script's commands and changes print as if the model made each call, with how its processes ended", async () => {
+    const events = feed()
+    events.push(connected())
+    const client = sdk({ streams: [events] })
+    spyOn(client.shell, "output").mockImplementation(
+      () => ok({ data: { output: "1 fail\n", cursor: 7, size: 7, truncated: false } }) as never,
+    )
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: client,
+      sessionID: "ses_1",
+      thinking: () => false,
+      footer: ui.api,
+    })
+    const call = { sessionID: "ses_1", assistantMessageID: "msg_script", id: "run", executed: true }
+    const push = (type: string, data: object, created = 1) =>
+      events.push({
+        id: `evt_${type}_${created}`,
+        created,
+        type,
+        durable: durable("ses_1", created),
+        data,
+      } as StreamEvent)
+    push("session.tool.input.started", { ...call, name: "execute" })
+    push("session.tool.called", { ...call, input: { code: "" } })
+    push("shell.created", {
+      info: {
+        id: "sh_1",
+        status: "running",
+        command: "bun test",
+        cwd: "/tmp",
+        metadata: { sessionID: "ses_1", callID: "run" },
+        time: { started: 1 },
+      },
+    })
+    push("shell.exited", { id: "sh_1", exit: 3, status: "exited" }, 2)
+    // OpenCode calls the command completed, whatever it ended with.
+    const toolCalls = [
+      { tool: "read", status: "completed", input: { path: "a.ts" } },
+      { tool: "edit", status: "completed", input: { path: "a.ts" } },
+      { tool: "edit", status: "completed", input: { path: "b.ts" } },
+      { tool: "shell", status: "completed", input: { command: "bun test" } },
+    ]
+    const files = ["a.ts", "b.ts"].map((file) => ({
+      file,
+      status: "modified",
+      additions: 1,
+      deletions: 0,
+      patch: `--- ${file}\n+++ ${file}\n@@ -1 +1,2 @@\n one\n+two\n`,
+    }))
+    push("session.tool.success", { ...call, content: [], metadata: { toolCalls, files } }, 3)
+    while (!ui.commits.some((item) => item.edited)) await Bun.sleep(0)
+    await transport.close()
+
+    // The read of a file it changed says nothing new.
+    expect(
+      ui.commits.map(
+        (item) =>
+          item.edited ??
+          item.activity?.commands.map((command) => [command.command, command.status, command.output]) ??
+          item.part?.id,
+      ),
+    ).toEqual(["run:file:0", "run:file:1", { files: 2, added: 2, removed: 0 }, [["bun test", "failed", "1 fail\n"]]])
   })
 
   test("shows running calls until the session stops, without printing them", async () => {
@@ -2475,7 +2822,8 @@ describe("V2 mini transport", () => {
       thinking: () => false,
       footer: ui.api,
     })
-    const steps = () => ui.events.flatMap((event) => (event.type === "stream.tools" ? [event.steps] : []))
+    const steps = () =>
+      ui.events.flatMap((event) => (event.type === "stream.tools" ? [event.activity?.commands ?? []] : []))
     events.push({
       id: "evt_run",
       created: 1,
@@ -2485,7 +2833,7 @@ describe("V2 mini transport", () => {
     })
     toolEvents(events, "run", "shell", { command: "bun test" }, "running")
     while (steps().length === 0) await Bun.sleep(5)
-    expect(steps().at(-1)).toMatchObject([{ text: "Ran bun test" }])
+    expect(steps().at(-1)).toMatchObject([{ command: "bun test", status: "running" }])
     expect(ui.commits).toEqual([])
 
     events.push({
@@ -2507,7 +2855,7 @@ describe("V2 mini transport", () => {
     })
     toolEvents(events, "again", "shell", { command: "ls" }, "running")
     while (steps().at(-1)!.length === 0) await Bun.sleep(5)
-    expect(steps().at(-1)).toMatchObject([{ text: "Ran ls" }])
+    expect(steps().at(-1)).toMatchObject([{ command: "ls" }])
     await transport.close()
     // Nor does another chat, which starts with this footer once this one is closed.
     expect(steps().at(-1)).toEqual([])
@@ -2623,15 +2971,6 @@ describe("V2 mini transport", () => {
     expect(interrupted).toHaveBeenCalledWith({ sessionID: "ses_1", resume: true })
     await transport.close()
   })
-
-  const execution = (id: string, type: "started" | "succeeded") =>
-    ({
-      id,
-      created: 1,
-      type: `session.execution.${type}`,
-      durable: durable("ses_1"),
-      data: { sessionID: "ses_1" },
-    }) as StreamEvent
 
   test("shows a scheduled retry until the next attempt starts", async () => {
     const events = feed()
@@ -2848,9 +3187,9 @@ describe("V2 mini transport", () => {
     events.push(delta("evt_2", "two"))
     events.push(execution("evt_done", "succeeded"))
     toolEvents(events, "run", "shell", { command: "ls" })
-    while (!ui.commits.some((commit) => commit.part)) await Bun.sleep(0)
-    expect(ui.commits.map((commit) => commit.text || commit.part?.id)).toEqual(["one two", "run"])
+    await Bun.sleep(0)
     await transport.close()
+    expect(ui.commits.map((commit) => commit.text || commit.activity?.commands[0]?.command)).toEqual(["one two", "ls"])
   })
 
   test("runs a shell turn through v2.session.shell and renders live output", async () => {

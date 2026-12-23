@@ -91,6 +91,6 @@ export function resolveSettings(config?: { mini?: Partial<Settings> }): Settings
     splash: config?.mini?.splash ?? "show",
     work_spinner: config?.mini?.work_spinner ?? "block-soft-slide",
     mono: config?.mini?.mono ?? false,
-    fullscreen: config?.mini?.fullscreen ?? false,
+    fullscreen: config?.mini?.fullscreen ?? true,
   }
 }

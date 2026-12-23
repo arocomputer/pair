@@ -27,17 +27,28 @@ Mini runs on its own
 - Your favorite models from OpenCode are at the top of the model menu. ctrl+f there adds or removes one.
 - `/copy` copies the last reply as it was written, without borders or broken lines. The ctrl+p menu also copies the last
   code block and your last message.
-- ctrl+o opens the last command's output or the last change in full, above the prompt. tab goes to older ones.
-- Choose where the chat goes. By default it prints into your terminal, which scrolls, selects and searches it as it
-  does everything else. Turn on Full screen in `/settings`, or start with `--fullscreen`, and Mini draws the chat on a
-  screen of its own.
+- Commands in a row share one line that names what they run. One that takes longer than five seconds, or fails, gets a
+  line of its own with the end of its output, which follows along while it runs.
+- Every changed file shows its diff as soon as the edit lands, also when a script made it, and a total comes last.
+  When a script changes one file again and again, its later changes show as one diff at the end.
+- ctrl+o opens the last commands, thought or cut diff in full. It opens above the prompt, where tab goes to older ones,
+  and in full screen right where it is. There, clicking a group of commands or a thought opens it too.
+- Mini draws the chat on a screen of its own. The prompt starts right below the chat and moves down until the screen is
+  full. Turn off Full screen in `/settings`, or start with `--no-fullscreen`, and the chat prints into your terminal,
+  which scrolls, selects and searches it as it does everything else.
+- In full screen, `/new` starts with an empty screen.
 - In full screen, the wheel, PageUp and PageDown scroll the chat, ctrl+home and ctrl+end go to its start and end, and
   new replies leave you where you are while you read further up. When you quit, the chat stays in the terminal.
 - In full screen, dragging over the chat copies what you selected, and ctrl+x f finds text in it. OpenCode's
   `mouse: false` setting leaves the mouse to the terminal.
+- Click in the prompt to move the cursor there. When the chat prints into the terminal, that takes one that passes on
+  clicks, such as Ghostty or kitty.
 
 ### Improved
 
+- A reply that arrives all at once is written out at reading speed. Esc shows the rest, and `"animations": false` in
+  `cli.json` turns it off.
+- While the model thinks, the last three lines show. After that one line says how long it took and what was read.
 - Shorter menus. `/quit` and `/q` still work, but only `/exit` is listed. Splash, Work spinner and Monochrome UI moved out
   of `/settings` and are set in `cli.json`.
 - The name, mark and terminal title are the ones OpenCode's own Mini has.
@@ -54,7 +65,7 @@ Mini runs on its own
 - A new theme or terminal colours redraw the chat in them. Rows printed before kept the old colours.
 - The messages you send have a line beside them, like the prompt, in the colour of the agent they went to.
 - Resizing rewraps the chat, and the prompt never breaks. Full screen follows the window as you drag it. Printed into
-  the terminal, the chat is printed again at the new width once you stop, which clears the terminal's history.
+  the terminal, the chat is printed again in one go at the new width once you stop, which clears the terminal's history.
 - Replies show word by word as they are written. Long paragraphs, lists and code used to appear only when they were done,
   and with tools hidden the whole reply did.
 - When the model's provider turns a request away, Mini says why and counts down to the next try.
@@ -63,6 +74,12 @@ Mini runs on its own
 
 ### Fixed
 
+- A diff no longer ends in a blank row when the file has Windows line endings. Characters that can't be seen, such as a
+  carriage return, are drawn as signs.
+- A code block added in a diff no longer colours the removed rows beside it as code.
+- A pasted image shows as a bold `[Image 1]`, in the prompt and in your message, without its file name on a row below.
+- The `@` and `/` menus close when the cursor leaves the word they complete. Enter could replace the text in between.
+- A command that fails inside a script says so. OpenCode reports those as completed.
 - Mini starts when `cli.json` has a value it doesn't know, such as OpenCode's new Copy settings, and names the setting it
   left out.
 - When `cli.json` isn't valid JSON, Mini says what is wrong and at which row. An empty file counts as no settings.

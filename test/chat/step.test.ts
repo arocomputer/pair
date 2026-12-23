@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
 import type { SessionMessageAssistantTool } from "@opencode/client/promise"
 import { liveRows } from "../../src/footer/live"
-import { exploredBody, liveSteps, liveStep, stepMatters, toolBody } from "../../src/chat/step"
-import { clipPatch } from "../../src/base/diff"
+import { editedTotal, exploredTitle, liveStep, scriptCalls, stepMatters, toolBody } from "../../src/chat/step"
+import { clipPatch, joinPatches } from "../../src/base/diff"
 import { toolPart } from "../fixture/tool"
 
 type Completed = Extract<SessionMessageAssistantTool["state"], { status: "completed" }>
@@ -80,7 +80,7 @@ test("a written file shows its first rows as added, and all of them when opened"
   const content = Array.from({ length: 12 }, (_, index) => `row ${index + 1}\n`).join("")
   const write = done("write", { path: "a.ts", content }, {}, "Created file successfully: a.ts")
   const step = steps(write)[0]!
-  expect(step).toMatchObject({ mark: "created", title: "a.ts", added: 12, output: "… 2 more lines" })
+  expect(step).toMatchObject({ mark: "created", title: "a.ts", added: 12, hidden: 2 })
   expect(step.diff!.patch).toContain("@@ -0,0 +1,10 @@\n+row 1\n")
   expect(step.diff!.patch).not.toContain("row 11")
   expect(steps(write, true)[0]!.diff!.patch).toEndWith("+row 12\n")
@@ -105,39 +105,21 @@ test("a failure keeps its reason short and off the name it repeats", () => {
 })
 
 test("calls that gather context share one row: a few by name, more as a count, folders only counted", () => {
-  const title = (parts: SessionMessageAssistantTool[], full = false) => {
-    const body = exploredBody(parts, "/work", full)
-    return body.type === "structured" && body.snapshot.kind === "steps" ? body.snapshot.items : undefined
-  }
   const read = (path: string) => done("read", { path: `/work/${path}` })
-  expect(title([read("a.ts"), read("a.ts"), done("grep", { pattern: "x" })])).toEqual([
-    { mark: "note", title: 'Read a.ts, searched for "x"' },
-  ])
-  expect(
-    title([
-      read("a"),
-      read("b"),
-      read("c"),
-      done("grep", { pattern: "x" }),
-      done("glob", { pattern: "y" }),
-      done("webfetch", { url: "https://bun.sh/docs" }),
-      done("list", { path: "/work/src" }),
-    ]),
-  ).toMatchObject([{ title: "Read 3 files, fetched bun.sh/docs, searched for 2 patterns, looked in 1 folder" }])
-  // Opened, each call has its own row.
-  expect(title([read("a"), done("grep", { pattern: "x" })], true)).toHaveLength(2)
-  // A failure stands apart.
-  expect(title([read("a"), failed("read", { path: "/work/b" }, "gone")])).toMatchObject([
-    { title: "Read a" },
-    { mark: "failed", title: "Read b", detail: "gone" },
-  ])
+  const grep = done("grep", { pattern: "x" })
+  expect(exploredTitle([read("a.ts"), read("a.ts"), grep], "/work")).toBe('Read a.ts, searched for "x"')
+  const more = [done("glob", { pattern: "y" }), done("webfetch", { url: "https://bun.sh/docs" }), done("list", {})]
+  expect(exploredTitle([read("a"), read("b"), read("c"), grep, ...more], "/work")).toBe(
+    "Read 3 files, fetched bun.sh/docs, searched for 2 patterns, looked in 1 folder",
+  )
 })
 
 test("a call whose input is still being written has no path yet", () => {
-  expect(liveStep(toolPart("write", { status: "streaming", input: "" })).text).toBe("Writing a file")
-  expect(liveStep(toolPart("write", { status: "running", input: { path: "a.ts" }, metadata: {} })).text).toBe(
-    "Writing a.ts",
-  )
+  expect(liveStep(toolPart("write", { status: "streaming", input: "" }))).toMatchObject({ text: "" })
+  expect(liveStep(toolPart("write", { status: "running", input: { path: "a.ts" }, metadata: {} }))).toMatchObject({
+    verb: "Writing",
+    text: "a.ts",
+  })
 })
 
 test("Quiet keeps changes and failures", () => {
@@ -153,11 +135,16 @@ test("Quiet keeps changes and failures", () => {
 })
 
 test("the rows above the prompt stay few, and give way in a short terminal", () => {
-  const many = Array.from({ length: 9 }, (_, index) => ({ text: `${index}` }))
-  expect(liveRows(many, 40)).toMatchObject({ hidden: 6, height: 5 })
-  expect(liveRows([{ text: "a", output: ["1", "2", "3"] }], 40)).toMatchObject({ output: ["1", "2", "3"], height: 5 })
-  expect(liveRows([{ text: "a", output: ["1", "2", "3"] }], 10)).toMatchObject({ output: [], height: 2 })
-  expect(liveRows(many, 8).height).toBe(0)
+  const rows = (count: number, height: number) =>
+    liveRows({
+      steps: Array.from({ length: count }, (_, index) => ({ text: `${index}` })),
+      height,
+      width: 80,
+      now: 0,
+      gap: 1,
+    })
+  expect(rows(9, 40)).toMatchObject({ hidden: 6, height: 5 })
+  expect(rows(9, 8).height).toBe(0)
 })
 
 test("a long patch is cut to rows that still make a valid patch", () => {
@@ -179,10 +166,9 @@ test("code run by execute reads as the calls it made: live, as results, and in Q
       { tool: "shell", status: "running", input: { command: "git ls-files" } },
     ) as Record<string, never>,
   })
-  // Live rows are worded as they will print; the read is done and drawn still.
-  expect(liveSteps(running, "/work")).toMatchObject([
-    { text: "Read README.md", state: "done", quiet: true },
-    { text: "Ran git ls-files", state: undefined },
+  expect(scriptCalls(running).map((call) => [call.name, call.state.status])).toEqual([
+    ["read", "completed"],
+    ["shell", "running"],
   ])
 
   const finished = done(
@@ -208,4 +194,73 @@ test("code run by execute reads as the calls it made: live, as results, and in Q
   expect(steps(done("execute", { code: "" }, { toolCalls: [], error: true }, "SyntaxError"))).toMatchObject([
     { mark: "failed", title: "Ran code" },
   ])
+})
+
+test("each file a script changed is a change of its own, and one without a diff only a name once the script is over", () => {
+  const files = [{ file: "src/a.ts", status: "modified", additions: 2, deletions: 1, patch: "@@ -1 +1 @@\n-a\n+b\n" }]
+  const toolCalls = [
+    { tool: "write", status: "completed", input: { path: "/work/b.ts", content: "same" } },
+    { tool: "edit", status: "completed", input: { path: "/work/src/a.ts" } },
+  ]
+  const input = { code: "" }
+  const titles = (part: SessionMessageAssistantTool) =>
+    scriptCalls(part).flatMap((call) => steps(call).map((step) => [step.title, step.added]))
+  const metadata = { files, toolCalls } as unknown as Record<string, never>
+  expect(titles(toolPart("execute", { status: "running", input, metadata }))).toEqual([["src/a.ts", 1]])
+  const over = done("execute", input, metadata)
+  expect(titles(over)).toEqual([
+    ["b.ts", undefined],
+    ["src/a.ts", 1],
+  ])
+  // A total with a count missing would be wrong.
+  expect(editedTotal(scriptCalls(over))).toEqual({ files: 2 })
+})
+
+test("a script's change finds its diff among files that end the same", () => {
+  const files = ["index.ts", "src/index.ts"].map((file) => ({ file, patch: "@@ -1 +1 @@\n-a\n+b\n" }))
+  const toolCalls = ["/work/src/index.ts", "/work/index.ts"].map((path) => ({
+    tool: "edit",
+    status: "completed",
+    input: { path },
+  }))
+  const over = done("execute", { code: "" }, { files, toolCalls } as unknown as Record<string, never>)
+  expect(scriptCalls(over).flatMap((call) => steps(call).map((step) => step.title))).toEqual([
+    "src/index.ts",
+    "index.ts",
+  ])
+})
+
+test("a file a script keeps changing shows its first change at once, and the others as one when the script is over", () => {
+  const write = (file: string, from: number, to: number) => ({
+    file,
+    status: "modified",
+    additions: 1,
+    deletions: 1,
+    patch: `--- ${file}\n+++ ${file}\n@@ -1,2 +1,2 @@\n-v${from}\n+v${to}\n same\n\\ No newline at end of file\n`,
+  })
+  const files = [write("a.json", 0, 1), write("b.json", 0, 1), write("a.json", 1, 2), write("a.json", 2, 3)]
+  const metadata = { files, toolCalls: [] } as unknown as Record<string, never>
+  const input = { code: "" }
+  const shown = (part: SessionMessageAssistantTool) =>
+    scriptCalls(part)
+      .flatMap((call) => steps(call))
+      .map((step) => [step.title, step.added, step.removed, step.detail])
+  const first = [
+    ["a.json", 1, 1, undefined],
+    ["b.json", 1, 1, undefined],
+  ]
+  expect(shown(toolPart("execute", { status: "running", input, metadata }))).toEqual(first)
+  const over = done("execute", input, metadata)
+  expect(shown(over)).toEqual([...first, ["a.json", 1, 1, "2 more changes"]])
+  expect(steps(scriptCalls(over).at(-1)!)[0]!.diff!.patch).toContain("-v1\n+v3\n same\n")
+  expect(editedTotal(scriptCalls(over))).toMatchObject({ files: 2 })
+})
+
+test("changes to one file join into a patch, and those in different places stay apart", () => {
+  const patch = (at: number, from: string, to: string) => `--- a\n+++ a\n@@ -${at},1 +${at},1 @@\n-${from}\n+${to}\n`
+  expect(joinPatches([patch(1, "one", "two"), patch(9, "x", "y"), patch(1, "two", "three")])).toBe(
+    "--- a\n+++ a\n@@ -1,1 +1,1 @@\n-one\n+three\n@@ -9,1 +9,1 @@\n-x\n+y\n",
+  )
+  // Back to what it was.
+  expect(joinPatches([patch(1, "one", "two"), patch(1, "two", "one")])).toBe("")
 })

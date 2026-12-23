@@ -8,8 +8,11 @@ import { entryColor, entryLook, entrySyntax } from "./style"
 import stringWidth from "string-width"
 import { Locale } from "../base/locale"
 import { toolFiletype } from "../chat/tool"
+import { activityRows, counted, hiddenSpans } from "../chat/activity"
+import { ActivityView, Spans } from "./activity"
 import { THEME_DARK, type MiniTheme } from "../chat/theme"
 import type { EntryLayout, EntryBody, ScrollbackOptions, Step, StreamCommit } from "../chat/types"
+import { ATTACHMENT_LABEL } from "../prompt/attachment"
 import { todoMarker } from "../base/todo"
 import { PatchDiff } from "../component/patch"
 import { EmptyBorder } from "../ui/border"
@@ -54,13 +57,12 @@ export function sameEntryGroup(left: StreamCommit | undefined, right: StreamComm
 function entryLayout(commit: StreamCommit, body: EntryBody = entryBody(commit)): EntryLayout {
   if (commit.image) return "block"
   if (commit.kind === "tool") {
-    // Rows of one line stay together; a failure, a change or anything with lines below it stands apart.
+    // Rows of one line stay together; a failure or anything with lines below it stands apart.
+    if (body.type === "activity") return "block"
     if (body.type === "structured")
       return body.snapshot.kind === "steps" &&
-        body.snapshot.items.every(
-          (step) =>
-            (step.mark === "note" || step.mark === "done" || step.mark === "passed") && !step.output && !step.diff,
-        )
+        body.snapshot.items.every((step) => step.mark !== "failed" && !step.output && !step.diff) &&
+        !commit.edited
         ? "inline"
         : "block"
 
@@ -76,6 +78,7 @@ export function separatorRows(
   prev: StreamCommit | undefined,
   next: StreamCommit,
   body: EntryBody = entryBody(next),
+  above?: EntryBody,
 ): number {
   if (!prev || sameEntryGroup(prev, next)) {
     return 0
@@ -86,7 +89,7 @@ export function separatorRows(
     return 0
   }
 
-  if (entryLayout(prev) === "inline" && entryLayout(next, body) === "inline") {
+  if (entryLayout(prev, above) === "inline" && entryLayout(next, body) === "inline") {
     return 0
   }
 
@@ -94,7 +97,7 @@ export function separatorRows(
 }
 
 /** The line beside a sent message: the prompt's own, in the colour of the agent the message went to. */
-export function userLine(commit: StreamCommit, theme: MiniTheme, opts?: ScrollbackOptions) {
+function userLine(commit: StreamCommit, theme: MiniTheme, opts?: ScrollbackOptions) {
   return {
     border: ["left" as const],
     borderColor: opts?.agentColor?.(commit.agent) ?? theme.footer.categorical[0]!,
@@ -110,6 +113,8 @@ export function EntryContent(props: {
   streaming?: boolean
   theme?: MiniTheme
   opts?: ScrollbackOptions
+  // Opens or closes the entry, when the pointer can.
+  onToggle?: () => void
 }) {
   const renderer = useRenderer()
   const borrowers: Renderable[] = []
@@ -141,6 +146,10 @@ export function EntryContent(props: {
   const markdown = createMemo(() => {
     const next = body()
     return next.type === "markdown" ? next : undefined
+  })
+  const activity = createMemo(() => {
+    const next = body()
+    return next.type === "activity" ? next : undefined
   })
   const steps = createMemo(() => {
     const next = structured()
@@ -185,7 +194,11 @@ export function EntryContent(props: {
             wrapMode={step.wrap ? "word" : "none"}
             fg={step.mark === "note" ? theme().block.muted : theme().block.text}
           >
-            {title}
+            {step.mark === "note" ? (
+              <Spans spans={counted(title)} theme={theme().block} error={theme().entry.error.body} mono={mono()} />
+            ) : (
+              title
+            )}
             <span style={{ fg: theme().block.muted }}>{note}</span>
             <span style={{ fg: theme().block.diffHighlightAdded }}>{added}</span>
             <span style={{ fg: theme().block.diffHighlightRemoved }}>{removed}</span>
@@ -223,6 +236,18 @@ export function EntryContent(props: {
             />
           </box>
         ) : null}
+        {step.hidden ? (
+          <box width="100%" paddingLeft={2}>
+            <text wrapMode="none">
+              <Spans
+                spans={hiddenSpans(step.hidden, "below", props.opts?.expand)}
+                theme={theme().block}
+                error={theme().entry.error.body}
+                mono={mono()}
+              />
+            </text>
+          </box>
+        ) : null}
         {step.output ? (
           <box width="100%" paddingLeft={2}>
             <text width="100%" wrapMode="word" fg={theme().block.muted}>
@@ -258,7 +283,9 @@ export function EntryContent(props: {
         {(body) => (
           <box width="100%" {...userLine(props.commit, theme(), props.opts)}>
             <text width="100%" wrapMode="word" fg={style().fg} attributes={style().attrs}>
-              {body().content}
+              {body()
+                .content.split(ATTACHMENT_LABEL)
+                .map((part, index) => (index % 2 === 1 ? <b>{part}</b> : part))}
             </text>
           </box>
         )}
@@ -279,6 +306,23 @@ export function EntryContent(props: {
           content={code()!.content}
           fg={color()}
         />
+      </Match>
+      <Match when={activity()}>
+        {(shown) => (
+          <ActivityView
+            rows={activityRows(shown().activity, {
+              // Mono's three dots are wider than the one sign they replace.
+              width: (props.opts?.width ?? renderer.width) - (mono() ? 4 : 0),
+              now: Date.now(),
+              open: shown().open,
+              expand: props.onToggle ? undefined : props.opts?.expand,
+            })}
+            theme={theme()}
+            mono={mono()}
+            open={shown().open}
+            onToggle={props.onToggle}
+          />
+        )}
       </Match>
       <Match when={steps()}>
         {(items) => (

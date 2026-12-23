@@ -13,6 +13,9 @@ type ProjectedFile = Readonly<
   } & ({ data: string } | { uri: string })
 >
 
+/** What stands for an attachment in a prompt's text. Splitting by it gives the labels at the odd places. */
+export const ATTACHMENT_LABEL = /(\[(?:Image|PDF|Video) \d+\])/
+
 function attachmentKind(uri: string) {
   if (uri.startsWith("data:image/")) return "Image"
   if (uri.startsWith("data:application/pdf;")) return "PDF"
@@ -39,18 +42,6 @@ function deduplicateByIdentity<T>(
     seen.set(key.metadata, payloads)
     return true
   })
-}
-
-export function deduplicatePromptImages<T extends PromptFile>(files: readonly T[] | undefined) {
-  if (!files || files.length < 2) return files
-  return deduplicateByIdentity(files, (file) =>
-    file.uri.startsWith("data:image/") && file.mention?.text
-      ? {
-          metadata: JSON.stringify([file.name ?? null, file.description ?? null, file.mention.text]),
-          payload: file.uri,
-        }
-      : undefined,
-  )
 }
 
 export function deduplicateVisibleImages<T extends ProjectedFile>(files: readonly T[]) {

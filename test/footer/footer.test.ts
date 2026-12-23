@@ -80,6 +80,15 @@ test.each(["show", "hide"] as const)("tools setting %s controls tool and skill t
       messageID: "msg_2",
       partID: "prt_text",
     })
+    app.footer.append({
+      kind: "tool",
+      text: "shot.png",
+      image: "data:image/png;base64,",
+      phase: "final",
+      source: "tool",
+      messageID: "msg_1",
+      partID: "prt_1:image:0",
+    })
     const text = await screen(app)
     expect(text).toContain("do the thing")
     expect(text).toContain("all done")
@@ -88,6 +97,7 @@ test.each(["show", "hide"] as const)("tools setting %s controls tool and skill t
     if (tools === "hide") {
       expect(text).not.toContain("a.ts")
       expect(text).not.toContain("Skill")
+      expect(text).not.toContain("shot.png")
       return
     }
     expect(text).toContain("  Read a.ts")
@@ -569,6 +579,105 @@ test("a sent prompt of several rows keeps the footer's height until it prints as
     app.footer.append({ kind: "user", text: "one\ntwo\nthree", phase: "start", source: "system" })
     await app.footer.idle()
     expect(app.renderer.footerHeight).toBe(empty)
+  } finally {
+    app.footer.destroy()
+    app.renderer.destroy()
+  }
+})
+
+test("full screen: the prompt sits below the chat, moves down with it, and stops at the bottom", async () => {
+  const app = await setup({ mono: false })
+  const say = (text: string) => app.footer.append({ kind: "system", text, phase: "start", source: "system" })
+  const prompt = async () => {
+    const rows = (await screen(app)).split("\n")
+    return { y: app.renderer.currentFocusedEditor!.y, rows }
+  }
+  try {
+    const empty = await prompt()
+    say("first")
+    const one = await prompt()
+    expect(one.rows[0]).toContain("first")
+    expect(one.y).toBe(empty.y + 1)
+    for (let index = 0; index < 30; index += 1) say(`message ${index}`)
+    const full = await prompt()
+    expect(full.y).toBeGreaterThan(24 - 6)
+    expect(full.rows.findIndex((row) => row.includes("message 29"))).toBe(full.y - (empty.y + 1))
+    say("last")
+    expect((await prompt()).y).toBe(full.y)
+  } finally {
+    app.footer.destroy()
+    app.renderer.destroy()
+  }
+})
+
+test("full screen: the prompt moves up only when the turn is over", async () => {
+  const app = await setup({ mono: false })
+  const y = async () => {
+    await screen(app)
+    return app.renderer.currentFocusedEditor!.y
+  }
+  try {
+    app.footer.append({ kind: "user", text: "go", phase: "start", source: "system", messageID: "msg_1" })
+    app.footer.event({ type: "stream.patch", patch: { phase: "running" } })
+    const before = await y()
+    const step = (id: string) => ({ id, verb: "Editing", text: `${id}.ts` })
+    app.footer.event({ type: "stream.tools", steps: [step("a"), step("b"), step("c")] })
+    const running = await y()
+    expect(running).toBeGreaterThan(before + 2)
+    app.footer.event({ type: "stream.tools", steps: [] })
+    expect(await y()).toBe(running)
+    app.footer.event({ type: "turn.idle" })
+    expect(await y()).toBe(before)
+  } finally {
+    app.footer.destroy()
+    app.renderer.destroy()
+  }
+})
+
+test("full screen: a new session starts at the top, also when the last one was scrolled up", async () => {
+  const app = await setup({ mono: false })
+  const say = (text: string) => app.footer.append({ kind: "system", text, phase: "start", source: "system" })
+  try {
+    for (let index = 0; index < 60; index += 1) say(`old ${index}`)
+    const full = await screen(app)
+    app.mockInput.pressKey("\x1b[5~")
+    expect(await screen(app)).not.toBe(full)
+
+    app.footer.clear()
+    for (let index = 0; index < 60; index += 1) say(`new ${index}`)
+    const frame = await screen(app)
+    expect(frame).not.toContain("old")
+    expect(frame).toContain("new 59")
+
+    app.footer.clear()
+    say("only")
+    expect((await screen(app)).split("\n")[0]).toContain("only")
+  } finally {
+    app.footer.destroy()
+    app.renderer.destroy()
+  }
+})
+
+test("full screen: ctrl+o opens the last entry of a new session, also after one was left open", async () => {
+  const app = await setup({ mono: false })
+  const ran = (id: string) =>
+    app.footer.append({
+      kind: "tool",
+      source: "tool",
+      text: "",
+      phase: "final",
+      messageID: id,
+      partID: `activity:${id}`,
+      activity: { id, looks: [], commands: [{ id, command: `make ${id}`, status: "done", output: `built ${id}` }] },
+    })
+  try {
+    for (const id of ["old", "new"]) {
+      app.footer.clear()
+      ran(id)
+      await screen(app)
+      app.mockInput.pressKey("o", { ctrl: true })
+      expect(await screen(app)).toContain(`built ${id}`)
+    }
   } finally {
     app.footer.destroy()
     app.renderer.destroy()

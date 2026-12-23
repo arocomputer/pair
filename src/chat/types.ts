@@ -205,6 +205,10 @@ export type ScrollbackOptions = {
   // Columns to print in, when they are fewer than the terminal's.
   width?: number
   shellOutput?: boolean
+  // Tool calls are hidden: only the names and counts of changes print, and failures.
+  quiet?: boolean
+  // The key that opens an entry in full, named where rows were left out.
+  expand?: string
   mono?: boolean
   // The session.markdown setting; defaults to rendered.
   markdown?: "source" | "rendered"
@@ -223,18 +227,44 @@ export type Step = {
   detail?: string
   output?: string
   diff?: { patch: string; file: string }
+  // Rows of the diff that were left out.
+  hidden?: number
+}
+
+/** A command the model ran, itself or in a script. */
+export type CommandRun = {
+  id: string
+  command: string
+  status: "running" | "done" | "failed"
+  /** What else there is to say: why it failed, or that it goes on in the background. */
+  detail?: string
+  // Both unknown for a script of an earlier run.
+  started?: number
+  ended?: number
+  /** What it printed, or only the end of it when `cut`. */
+  output?: string
+  cut?: boolean
+}
+
+/**
+ * What the model did without changing anything or saying a word: it thought, looked at files, or ran commands. Kept
+ * above the prompt while more can join it, then printed as one entry. A thought and commands never share one.
+ */
+export type Activity = {
+  id: string
+  directory?: string
+  thought?: { text: string; started?: number; ended?: number }
+  looks: SessionMessageAssistantTool[]
+  commands: CommandRun[]
 }
 
 /** A tool call that is still going, as the footer shows it. */
 export type LiveStep = {
+  // Drawn muted before `text`, which names what it is about.
+  verb?: string
   text: string
   detail?: string
   started?: number
-  // A row whose calls have ended, drawn still: done, or failed.
-  state?: "done" | "failed"
-  // Reads and searches, drawn muted as they print.
-  quiet?: boolean
-  output?: string[]
   /** The model call failed with `text`, and is tried again at this time. */
   retry?: { at: number; attempt: number }
 }
@@ -274,6 +304,7 @@ export type EntryBody =
   | { type: "code"; content: string; filetype?: string }
   | { type: "markdown"; content: string }
   | { type: "structured"; snapshot: ToolSnapshot }
+  | { type: "activity"; activity: Activity; open: boolean }
 
 // Which interactive surface the footer is showing. Only one view is active at
 // a time. The transport drives transitions: when a permission arrives the view
@@ -378,6 +409,7 @@ export type FooterEvent =
   | {
       type: "stream.tools"
       steps: LiveStep[]
+      activity?: Activity
     }
   | {
       /** Reply text that stays out of the transcript until its step ends, or nothing. */
@@ -453,6 +485,8 @@ export type StreamCommit = {
   kind: EntryKind
   text: string
   image?: string
+  /** The message this image was sent with names it in its text. */
+  mentioned?: boolean
   phase: StreamPhase
   source: StreamSource
   compaction?: true
@@ -464,8 +498,11 @@ export type StreamCommit = {
   tool?: string
   directory?: string
   part?: SessionMessageAssistantTool
-  // Reads and searches in a row, printed as one line.
-  explored?: SessionMessageAssistantTool[]
+  activity?: Activity
+  // What a script changed in all, below its files. Without counts when not every file has them.
+  edited?: { files: number; added?: number; removed?: number }
+  // The call a script made this entry for, so its files open together.
+  script?: string
   interrupted?: boolean
   toolState?: StreamToolState
   toolError?: string

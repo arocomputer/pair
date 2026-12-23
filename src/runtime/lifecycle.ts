@@ -1,14 +1,15 @@
 // Start and stop the terminal: the renderer, the theme from the terminal's colours, the banners and the footer.
 //
-// The chat prints into the terminal, with the footer below it, unless the `fullscreen` setting gives Mini a screen of its
-// own. `close()` stops the footer, then the renderer, and prints the exit banner. Full screen also prints the chat then,
-// on the screen the terminal had before. Ctrl-C clears a draft first; pressing it twice exits.
+// Mini has a screen of its own, unless the `fullscreen` setting is off: then the chat prints into the terminal, with the
+// footer below it. `close()` stops the footer, then the renderer, and prints the exit banner. Full screen also prints the
+// chat then, on the screen the terminal had before. Ctrl-C clears a draft first; pressing it twice exits.
 import path from "path"
 import { createCliRenderer, type CliRenderer } from "@opentui/core"
 import { isFallbackTitle } from "@opencode/util/session-title-fallback"
 import { createSignal } from "solid-js"
 import { setTerminalTitle } from "../base/renderer"
 import { exitText } from "../transcript/splash"
+import { synchronizedOutput } from "../transcript/sync"
 import { resolveTheme } from "../chat/theme"
 import type { CopyTarget } from "../chat/copy"
 import type { Update } from "../chat/update"
@@ -66,6 +67,7 @@ export type LifecycleInput = {
   onModelSelect?: (model: NonNullable<Launch["model"]>) => CycleResult | void | Promise<CycleResult | void>
   onVariantSelect?: (variant: string | undefined) => CycleResult | void | Promise<CycleResult | void>
   onInterrupt?: () => void
+  onHurry?: () => void
   update?: Update
   /** This Mini took over from one that restarted. */
   restored?: { draft?: Prompt; notice?: string }
@@ -137,8 +139,9 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
       ? // Every step of a drag is drawn: only the rows on screen are laid out, so it costs little.
         { screenMode: "alternate-screen" as const, debounceDelay: RESIZE_DELAY }
       : {
-          // The footer and what prints above it go out in one frame.
+          // The footer and what prints above it go out in one frame, which the printer marks.
           screenMode: "split-footer" as const,
+          synchronizedOutput,
           footerHeight: FOOTER_HEIGHT,
           externalOutputMode: "capture-stdout" as const,
           clearOnShutdown: false,
@@ -197,6 +200,7 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
     onModelSelect: input.onModelSelect,
     onVariantSelect: input.onVariantSelect,
     onInterrupt: input.onInterrupt,
+    onHurry: input.onHurry,
     update: input.update,
     favorites: input.host.preferences,
     onCopy: input.onCopy,

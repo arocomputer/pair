@@ -28,10 +28,11 @@ import { PromptBody, createPromptState, type PromptCommand } from "./prompt"
 import { promptAppend } from "../chat/prompt"
 import { PermissionBody } from "./permission"
 import { FormBody } from "./form"
-import { LiveSteps, liveRows } from "./live"
+import { LiveView, liveRows, type LiveRows } from "./live"
 import { EntryContent } from "../transcript/entry"
 import { entryBody } from "../transcript/body"
-import { Entry, TranscriptView, type Transcript } from "../transcript/transcript"
+import { Entry, TranscriptView, openKey, type Transcript } from "../transcript/transcript"
+import { opens } from "../chat/activity"
 import type { Live } from "../transcript/printer"
 import { UpdateBox } from "./update"
 import type { CopyTarget } from "../chat/copy"
@@ -50,6 +51,7 @@ import { createSingleFlight } from "../base/flight"
 
 import type {
   FooterPromptRoute,
+  Activity,
   LiveStep,
   QueuedPrompt,
   FooterState,
@@ -110,9 +112,13 @@ type FooterLayoutProps = {
   subagent?: () => FooterSubagentState
   queuedPrompts?: () => QueuedPrompt[]
   live?: () => LiveStep[]
+  // What the model does until it says or changes something. It prints once that is over.
+  activity?: () => Activity | undefined
+  // Tells what key opens an entry in full, for the entries that are printed.
+  onExpandKey?: (key: () => string | undefined) => void
   // The blank rows above the first running call.
   liveGap?: () => number
-  // Commands, scripts and shared lines, oldest first, for the output viewer.
+  // Activities and changes, oldest first, for the output viewer.
   outputs?: () => StreamCommit[]
   // Reply text the stream holds back for now, drawn after the transcript.
   held?: () => StreamCommit | undefined
@@ -203,19 +209,34 @@ export function FooterLayout(props: FooterLayoutProps) {
   const selectingSubagent = createMemo(() => active().type === "prompt" && route().type === "subagent-menu")
   const selectingQueued = createMemo(() => active().type === "prompt" && route().type === "queued-menu")
   const inspecting = createMemo(() => active().type === "prompt" && route().type === "subagent")
-  const outputs = createMemo(() => props.outputs?.() ?? [])
+  // The files a script changed open as one, and so does the activity that still goes on.
+  const outputs = createMemo(() => {
+    const groups: Array<{ id: string; commits: StreamCommit[] }> = []
+    for (const commit of props.outputs?.() ?? []) {
+      const last = groups.at(-1)
+      if (commit.part && commit.script && last?.id === commit.script) last.commits.push(commit)
+      else groups.push({ id: (commit.part && commit.script) || commit.partID!, commits: [commit] })
+    }
+    const activity = props.activity?.()
+    if (activity && opens(activity))
+      groups.push({
+        id: `activity:${activity.id}`,
+        commits: [{ kind: "tool", source: "tool", text: "", phase: "final", partID: "live", activity }],
+      })
+    return groups
+  })
   const viewing = createMemo(() => active().type === "prompt" && route().type === "output")
   const shownOutput = createMemo(() => {
     const current = route()
     if (current.type !== "output") return -1
-    return outputs().findIndex((item) => item.partID === current.partID)
+    return outputs().findIndex((item) => item.id === current.partID)
   })
   // Newest first: tab goes back in time, and wraps round to the newest.
   const cycleOutput = (dir: -1 | 1) => {
     const list = outputs()
     if (list.length === 0) return
     const next = list[(shownOutput() - dir + list.length) % list.length]
-    if (next?.partID) setRoute({ type: "output", partID: next.partID })
+    if (next) setRoute({ type: "output", partID: next.id })
   }
   const commanding = createMemo(() => active().type === "prompt" && route().type === "command")
   const agenting = createMemo(() => active().type === "prompt" && route().type === "agent")
@@ -459,7 +480,6 @@ export function FooterLayout(props: FooterLayoutProps) {
     statusRows: () => (menu() ? 0 : statusRows()),
     theme,
     mono: () => props.mono,
-    imagePreview: props.miniConfig.prompt?.image_preview,
     clipboard: props.clipboard,
     history: props.history,
     queuedPrompts: queue,
@@ -605,15 +625,56 @@ export function FooterLayout(props: FooterLayoutProps) {
     agent: currentColor(),
     status: statusColor(),
   }))
-  const live = createMemo<ReturnType<typeof liveRows>>((before) => {
-    // Reading `term` runs this again on resize.
-    const now = liveRows(
-      term() && busy() ? (props.live?.() ?? []) : [],
-      renderer.terminalHeight,
-      props.liveGap?.() ?? 1,
-    )
+  // In full screen an entry opens where it is. In the terminal's own rows it opens in place of the prompt.
+  const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set())
+  const open = (key: string) => {
+    setOpened((list) => (list.has(key) ? new Set([...list].filter((item) => item !== key)) : new Set([...list, key])))
+  }
+  let toggle: (key: string) => void = open
+  const activity = createMemo(() => (busy() ? props.activity?.() : undefined))
+  const activityOpen = createMemo(() => props.fullscreen && opened().has(activity()?.id ?? ""))
+  const mouse = () => props.fullscreen && props.miniConfig.mouse
+  const expandKey = () => shortcut("tool.output") || undefined
+  props.onExpandKey?.(expandKey)
+  // The entry the key opened last, which it closes again.
+  let keyOpened: string | undefined
+  const openLast = () => {
+    if (!props.fullscreen) {
+      const last = outputs().at(-1)
+      if (last) openRoute({ type: "output", partID: last.id })
+      return
+    }
+    const current = activity()
+    const keys = props.transcript.items().map(openKey)
+    if (current && opens(current)) keys.push(current.id)
+    const last = keyOpened && opened().has(keyOpened) && keys.includes(keyOpened) ? keyOpened : keys.findLast(Boolean)
+    if (!last) return
+    toggle(last)
+    keyOpened = last
+  }
+  // One clock for the rows and their times, so they are counted as they are drawn.
+  const [now, setNow] = createSignal(Date.now())
+  const going = createMemo(() => busy() && (!!activity() || (props.live?.() ?? []).length > 0))
+  createEffect(() => {
+    if (!going()) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    onCleanup(() => clearInterval(timer))
+  })
+  const live = createMemo<LiveRows>((before) => {
+    now()
+    const rows = liveRows({
+      activity: activity(),
+      steps: busy() ? (props.live?.() ?? []) : [],
+      // Reading `term` runs this again on resize.
+      width: term().width - (props.mono ? 4 : 0),
+      height: renderer.terminalHeight,
+      now: Date.now(),
+      gap: props.liveGap?.() ?? 1,
+      open: activityOpen(),
+      expand: mouse() ? undefined : expandKey(),
+    })
     // A call that ended keeps its row until its result is printed. Without it the row is gone for a frame.
-    return before && props.behind?.() && now.height < before.height ? before : now
+    return before && props.behind?.() && rows.height < before.height ? before : rows
   })
   const workSpinner = () => (
     <Spinner
@@ -749,10 +810,7 @@ export function FooterLayout(props: FooterLayoutProps) {
         id: "tool.output",
         title: "Open in full",
         group: "Session",
-        run: () => {
-          const last = outputs().at(-1)?.partID
-          if (last) openRoute({ type: "output", partID: last })
-        },
+        run: openLast,
       },
     ],
   }))
@@ -888,10 +946,13 @@ export function FooterLayout(props: FooterLayoutProps) {
     </Show>
   )
   const running = () => (
-    <LiveSteps
+    <LiveView
       rows={live}
       width={() => term().width}
-      theme={theme}
+      now={now}
+      theme={runTheme}
+      open={activityOpen()}
+      onToggle={mouse() && activity() && opens(activity()!) ? () => toggle(activity()!.id) : undefined}
       mono={props.mono}
       color={currentColor}
       still={props.mono || props.miniConfig.animations === false}
@@ -936,8 +997,7 @@ export function FooterLayout(props: FooterLayoutProps) {
                 theme={runTheme}
                 mono={props.mono}
                 agentColor={(agent) => agentColor(theme(), props.agents(), agent ?? props.currentAgentID(), props.mono)}
-                imagePreview={false}
-                rows={() => 1}
+                expand={expandKey()}
               />
             </box>
           )}
@@ -982,10 +1042,16 @@ export function FooterLayout(props: FooterLayoutProps) {
           theme={runTheme}
           mono={props.mono}
           agentColor={(agent) => agentColor(theme(), props.agents(), agent ?? props.currentAgentID(), props.mono)}
-          imagePreview={props.miniConfig.session?.image_preview === true}
+          footer={props.rows}
+          busy={busy}
           keys={() => active().type === "prompt" && !menu() && !panel() && !composer.visible()}
           onSelect={props.onSelect}
           reveal={found}
+          opened={opened}
+          onOpen={open}
+          bindToggle={(fn) => (toggle = fn)}
+          mouse={mouse()}
+          expand={expandKey()}
           tail={tail}
         />
       </Show>
@@ -1073,9 +1139,9 @@ export function FooterLayout(props: FooterLayoutProps) {
                               onSubmit={composer.onSubmit}
                               onKeyDown={composer.onKeyDown}
                               onPaste={composer.onPaste}
-                              images={composer.images}
                               layout={composer.layout}
                               onContentChange={composer.onContentChange}
+                              onCursorChange={composer.onCursorChange}
                               onSizeChange={composer.onSizeChange}
                               bind={composer.bind}
                             />
@@ -1358,7 +1424,7 @@ export function FooterLayout(props: FooterLayoutProps) {
               <OutputView
                 active={viewing}
                 theme={runTheme}
-                commit={() => outputs()[shownOutput()]}
+                commits={() => outputs()[shownOutput()]?.commits ?? []}
                 index={() => outputs().length - shownOutput()}
                 total={() => outputs().length}
                 onCycle={cycleOutput}

@@ -17,16 +17,22 @@ names it in the chat. If the file isn't valid JSON, Mini doesn't start, and says
 | Default    | shown    | shown      | hidden         | shown        | shown       |
 | Everything | shown    | shown      | shown          | shown        | shown       |
 
-Quiet still shows changed files and failures.
+Quiet still shows the names of changed files, and failures.
+
+Default keeps things short: a long diff is cut, commands share a line, and a thought is one line once it is over. ctrl+o
+opens the last of them in full. Everything cuts nothing.
+
+A reply that arrives all at once is written out at reading speed. `"animations": false` in `cli.json` turns that off.
 
 ## Where the chat goes
 
-By default the chat prints into your terminal, above the prompt. It is your terminal's from then on: you scroll, select
-and search it the way you do any other output, and it is still there after you quit.
+By default Mini has a screen of its own. The chat starts at the top with the prompt right below it, and the prompt moves
+down until the screen is full. Mini scrolls the chat, copies what you drag over, and finds text with ctrl+x f. `/new`
+clears the screen. When you quit, the chat you are in is printed into your terminal.
 
-Full screen gives Mini a screen of its own. Mini then scrolls the chat, copies what you drag over, and finds text with
-ctrl+x f. Turn it on with Full screen in `/settings`, or for one run with `mini --fullscreen`. A change in `/settings`
-applies the next time you start Mini.
+Turn off Full screen in `/settings`, or start with `mini --no-fullscreen`, and the chat prints into your terminal as it
+goes. It is your terminal's from then on: you scroll, select and search it the way you do any other output. A change in
+`/settings` applies the next time you start Mini.
 
 The two differ most when you resize the window:
 
@@ -48,7 +54,7 @@ OpenCode named these settings for its mini mode, and Mini reads the same block.
     "footer": "show",
     "splash": "show",
     "mono": false,
-    "fullscreen": false,
+    "fullscreen": true,
     "replay": true,
     "replay_limit": 200
   }
@@ -65,7 +71,7 @@ OpenCode named these settings for its mini mode, and Mini reads the same block.
 | `splash`       | `show`, `hide`   | The banners when a chat starts and when Mini closes                  |
 | `work_spinner` | a spinner's name | The animation while the model works                                  |
 | `mono`         | `true`, `false`  | Plain ASCII with no colour                                           |
-| `fullscreen`   | `true`, `false`  | Draw the chat on a screen of Mini's own. OpenCode's own Mini skips it |
+| `fullscreen`   | `true`, `false`  | Draw the chat on a screen of Mini's own, or print it into the terminal. OpenCode's own Mini skips it |
 | `replay`       | `true`, `false`  | Restore the chat's history on resume                                 |
 | `replay_limit` | a number         | How many of the newest messages to restore                           |
 

@@ -2,14 +2,13 @@
 // The chat Mini holds and draws: how commits become entries, and how the view follows, scrolls and resizes.
 import { expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
-import type { Renderable } from "@opentui/core"
-import { createRoot } from "solid-js"
+import { TextAttributes, type Renderable } from "@opentui/core"
+import { createRoot, createSignal } from "solid-js"
 import { Keymap } from "../../src/context/keymap"
 import { THEME_DARK, THEME_MONO } from "../../src/chat/theme"
 import { Transcript, TranscriptView, transcriptText } from "../../src/transcript/transcript"
 import type { StreamCommit } from "../../src/chat/types"
 import { testConfig } from "../fixture/config"
-import { diffImage } from "../fixture/image"
 
 const user = (text: string, messageID = text): StreamCommit => ({
   kind: "user",
@@ -23,7 +22,11 @@ function transcript() {
   return createRoot(() => new Transcript({ shellOutput: () => false, mono: () => false }))
 }
 
-async function view(chat: Transcript, size: { width: number; height: number }, imagePreview = false) {
+async function view(
+  chat: Transcript,
+  size: { width: number; height: number },
+  props: Partial<Parameters<typeof TranscriptView>[0]> = {},
+) {
   const app = await testRender(
     () => (
       <Keymap.Provider config={testConfig()}>
@@ -32,10 +35,15 @@ async function view(chat: Transcript, size: { width: number; height: number }, i
           theme={() => THEME_DARK}
           mono={false}
           agentColor={() => "#ffffff"}
-          imagePreview={imagePreview}
+          footer={() => 0}
+          busy={() => false}
           tail={() => null}
           keys={() => true}
           onSelect={() => {}}
+          opened={() => new Set()}
+          onOpen={() => {}}
+          mouse={false}
+          {...props}
         />
       </Keymap.Provider>
     ),
@@ -165,21 +173,19 @@ test("a narrower screen wraps the chat again by words and keeps its end in view"
   }
 })
 
-test("an image draws below its caption, and one that cannot be decoded says so", async () => {
+test("a sent image shows as its bold label in the message, without a row of its own", async () => {
   const chat = transcript()
-  const image = (source: string, text: string): StreamCommit => ({ ...user(text), image: source })
-  chat.append(image(`data:image/png;base64,${Buffer.from(diffImage).toString("base64")}`, "sun.png"))
-  chat.append(image("data:image/png;base64,AQID", "broken.png"))
-  const app = await view(chat, { width: 40, height: 30 }, true)
+  chat.append(user("look at [Image 1] here"))
+  chat.append({ ...user("[Image 1]"), image: "data:", mentioned: true })
+  const app = await view(chat, { width: 40, height: 6 })
   try {
-    await app.frame()
-    await Bun.sleep(50)
-    const rows = app.rows(await app.frame())
-    const sun = rows.findIndex((row) => row.includes("sun.png"))
-    const broken = rows.findIndex((row) => row.includes("broken.png"))
-    // The picture takes rows between the two captions.
-    expect(broken - sun).toBeGreaterThan(3)
-    expect(rows[broken + 1]).toContain("No preview")
+    expect((await app.frame()).match(/\[Image 1\]/g)).toHaveLength(1)
+    const spans = app.captureSpans().lines.flatMap((line) => line.spans)
+    const label = spans.find((span) => span.text === "[Image 1]")!
+    const words = spans.find((span) => span.text.includes("look at"))!
+    expect(label.attributes & TextAttributes.BOLD).toBe(TextAttributes.BOLD)
+    expect(words.attributes & TextAttributes.BOLD).toBe(0)
+    expect(label.fg.toInts()).toEqual(words.fg.toInts())
   } finally {
     app.renderer.destroy()
   }
@@ -199,4 +205,70 @@ test("the chat prints as plain text with the blank rows the screen shows", () =>
   chat.finish()
   expect(transcriptText(chat.items(), THEME_MONO, true)).toBe("| why is it slow\n\nIt reads **twice**.\n")
   expect(transcriptText([], THEME_MONO, true)).toBe("")
+})
+
+test("only the words of a group take the mouse, and once open only its first row", async () => {
+  const chat = transcript()
+  chat.append(user("go"))
+  chat.append({
+    kind: "tool",
+    source: "tool",
+    text: "",
+    phase: "final",
+    partID: "activity:a",
+    activity: { id: "a", looks: [], commands: [{ id: "one", command: "bun test", status: "done", output: "42 pass" }] },
+  })
+  const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set())
+  const app = await view(
+    chat,
+    { width: 50, height: 12 },
+    {
+      mouse: true,
+      opened,
+      onOpen: (key) => setOpened((keys) => new Set(keys.has(key) ? [] : [key])),
+    },
+  )
+  try {
+    const at = app.rows(await app.frame()).findIndex((row) => row.includes("Ran bun test"))
+    await app.mockMouse.click(40, at)
+    expect(await app.frame()).not.toContain("42 pass")
+    // Selecting text is not a click.
+    await app.mockMouse.drag(4, at, 9, at)
+    expect(await app.frame()).not.toContain("42 pass")
+    await app.mockMouse.click(8, at)
+    const rows = app.rows(await app.frame())
+    // The row that was clicked stays where it is.
+    expect(rows[at]).toContain("Ran bun test")
+    await app.mockMouse.click(
+      6,
+      rows.findIndex((row) => row.includes("42 pass")),
+    )
+    expect(await app.frame()).toContain("42 pass")
+    await app.mockMouse.click(8, at)
+    expect(await app.frame()).not.toContain("42 pass")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("the count of hidden rows is bold on screen", async () => {
+  const chat = transcript()
+  const output = Array.from({ length: 9 }, (_, index) => `row ${index}`).join("\n")
+  chat.append({
+    kind: "tool",
+    source: "tool",
+    text: "",
+    phase: "final",
+    partID: "activity:a",
+    activity: { id: "a", looks: [], commands: [{ id: "one", command: "bun test", status: "failed", output }] },
+  })
+  const app = await view(chat, { width: 50, height: 12 })
+  try {
+    await app.frame()
+    const spans = app.captureSpans().lines.flatMap((line) => line.spans)
+    const bold = spans.filter((span) => (span.attributes & TextAttributes.BOLD) !== 0)
+    expect(bold.map((span) => span.text.trim())).toEqual(["5"])
+  } finally {
+    app.renderer.destroy()
+  }
 })

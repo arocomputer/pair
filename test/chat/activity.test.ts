@@ -1,0 +1,80 @@
+import { expect, test } from "bun:test"
+import { activityRows, counted, type Row } from "../../src/chat/activity"
+import type { Activity, CommandRun } from "../../src/chat/types"
+import { toolPart } from "../fixture/tool"
+
+const ARMS = { last: "└ ", next: "├ ", pass: "│ " }
+
+function drawn(rows: Row[]) {
+  return rows.map(
+    (row) =>
+      " ".repeat(row.indent) +
+      (row.mark ? "● " : "") +
+      (row.arm ? ARMS[row.arm] : "") +
+      row.spans.map((span) => span.text).join(""),
+  )
+}
+
+function group(...commands: Array<Partial<CommandRun>>): Activity {
+  return {
+    id: "a",
+    looks: [],
+    commands: commands.map((command, index) => ({
+      id: `${index}`,
+      command: "bun test",
+      status: "done",
+      started: 0,
+      ended: 100,
+      ...command,
+    })),
+  }
+}
+
+const show = (activity: Activity, options: Partial<Parameters<typeof activityRows>[1]> = {}) =>
+  drawn(activityRows(activity, { width: 60, now: 9_000, ...options }))
+
+test("quick commands share one row, with four names at most and as many as fit", () => {
+  const many = group(...["make", "tar", "ls", "cp", "mv", "curl"].map((command) => ({ command })))
+  expect(show(many)).toEqual(["● Ran make, tar, cp, mv +2 more"])
+  expect(show(many, { width: 24 })).toEqual(["● Ran make, tar +4 more"])
+})
+
+test("a command that takes long or failed hangs below its group with the end of its output", () => {
+  const output = Array.from({ length: 9 }, (_, index) => `row ${index + 1}`).join("\n")
+  const activity = group(
+    { command: "ls" },
+    { command: "bun build | tail", ended: 8_000, output },
+    { command: "bun lint", status: "failed", output: "no lint" },
+  )
+  expect(show(activity, { expand: "ctrl+o" })).toEqual([
+    "● Ran bun build, bun lint, ls",
+    "  ├ bun build  8s",
+    "  │ row 6",
+    "  │ row 7",
+    "  │ row 8",
+    "  │ row 9",
+    "  │ … 5 lines above (ctrl+o to expand)",
+    "  └ bun lint  failed",
+    "    no lint",
+  ])
+  // It gets its rows once it runs for five seconds, and no count while that would keep changing.
+  const running = group({ status: "running", ended: undefined, output })
+  expect(show(running, { now: 4_999 })).toEqual(["● Running bun test"])
+  expect(show(running, { now: 5_000 })).toHaveLength(6)
+})
+
+test("a thought shows its last rows while it goes on, then one row with what was read", () => {
+  const text = "one\ntwo\n\nthree\nfour"
+  const thought: Activity = { id: "a", thought: { text, started: 1_000 }, looks: [], commands: [] }
+  expect(show(thought)).toEqual(["● Thinking · 8s", "  two", "  three", "  four"])
+  const read = toolPart("read", { status: "completed", input: { path: "a.ts" }, metadata: {}, content: [] } as never)
+  const over = { ...thought, thought: { text, started: 1_000, ended: 4_000 }, looks: [read] }
+  expect(show(over)).toEqual(["  Thought for 3s, read a.ts"])
+  expect(show(over, { open: true }).slice(1)).toEqual([`  ${text}`, "  Read a.ts"])
+})
+
+test("only counts are bold, not a number in a name", () => {
+  const bold = (value: string) => counted(value).flatMap((span) => (span.bold ? [span.text] : []))
+  expect(bold("Read 3 files, searched for 2 patterns")).toEqual(["3", "2"])
+  expect(bold("Read v2 files.md")).toEqual([])
+})

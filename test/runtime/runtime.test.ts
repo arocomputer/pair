@@ -129,6 +129,7 @@ describe("run interactive runtime", () => {
               admitPromptTurn: async () => {},
               compact: async () => {},
               waitForIdle: async () => {},
+              hurry: () => {},
               interruptActiveTurn: async () => {},
               selectSubagent: () => {},
               replayOnResize: async () => false,
@@ -264,6 +265,7 @@ describe("run interactive runtime", () => {
               admitPromptTurn: async () => {},
               compact: async () => {},
               waitForIdle: async () => {},
+              hurry: () => {},
               interruptActiveTurn: async () => {},
               selectSubagent: () => {},
               settleForm: (sessionID: string, formID: string) => settled.push({ sessionID, formID }),
@@ -600,6 +602,7 @@ describe("run interactive runtime", () => {
               admitPromptTurn: async () => {},
               compact: async () => {},
               waitForIdle: async () => {},
+              hurry: () => {},
               interruptActiveTurn: async () => {},
               selectSubagent: () => {},
               replayOnResize: async () => false,
@@ -629,6 +632,65 @@ describe("run interactive runtime", () => {
     expect(catalogs.command).toHaveBeenCalledWith(query, { signal: expect.any(AbortSignal) })
     expect(fileFind).toHaveBeenCalledWith({ query: "index", type: "file", ...query })
   })
+
+  test.each([true, false])(
+    "/new clears the chat, or marks it when the terminal has it (full screen: %p)",
+    async (fullscreen) => {
+      const sdk = OpenCode.make({ baseUrl: "https://opencode.test" })
+      stubCatalogLists(sdk)
+      const ui = footerFixture()
+      const location = { directory: "/tmp", project: { id: "pro-1", directory: "/tmp", canonical: "/tmp" } }
+      const session = { location, agent: "build", model: undefined, variant: undefined }
+      let cleared = 0
+      const connected: string[] = []
+      const task = startMini(
+        {
+          host: host(),
+          sdk,
+          directory: "/tmp",
+          target: async () => ({ ...session, sessionID: "ses-old", resume: false }),
+          createSession: async () => ({ ...session, sessionID: "ses-new" }),
+          agent: "build",
+          model: undefined,
+          variant: undefined,
+          miniConfig: testConfig({ mini: { fullscreen } }),
+        },
+        {
+          createLifecycle: async () => ({
+            footer: ui.api,
+            setTitle: () => {},
+            clearChat: async () => void (cleared += 1),
+            close: () => Promise.resolve(),
+          }),
+          streamTransport: Promise.resolve({
+            createTransport: async (input) => {
+              connected.push(input.sessionID)
+              if (input.sessionID === "ses-new") setTimeout(() => input.footer.close(), 0)
+              return {
+                runPromptTurn: async () => {},
+                admitPromptTurn: async () => {},
+                compact: async () => {},
+                waitForIdle: async () => {},
+                hurry: () => {},
+                interruptActiveTurn: async () => {},
+                selectSubagent: () => {},
+                replayOnResize: async () => false,
+                close: async () => {},
+              }
+            },
+            formatUnknownError: (error: unknown) => String(error),
+          }),
+        },
+      )
+      await ui.promptReady
+      ui.submit("/new")
+      await task
+
+      expect(connected.at(-1)).toBe("ses-new")
+      expect(cleared).toBe(fullscreen ? 1 : 0)
+      expect(ui.commits.map((commit) => commit.text)).toEqual(fullscreen ? [] : ["new session ses-new"])
+    },
+  )
 
   test("a warning is printed once the session is open, below what is restored", async () => {
     const sdk = OpenCode.make({ baseUrl: "https://opencode.test" })
@@ -670,6 +732,7 @@ describe("run interactive runtime", () => {
               admitPromptTurn: async () => {},
               compact: async () => {},
               waitForIdle: async () => {},
+              hurry: () => {},
               interruptActiveTurn: async () => {},
               selectSubagent: () => {},
               replayOnResize: async () => false,

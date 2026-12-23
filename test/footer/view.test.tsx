@@ -2,8 +2,8 @@
 import { afterAll, expect, test } from "bun:test"
 import {
   BoxRenderable,
-  ImageRenderable,
   RGBA,
+  TextAttributes,
   TextareaRenderable,
   type CliRenderer,
   type Clock,
@@ -55,7 +55,6 @@ import { selectedCommand } from "../../src/footer/prompt"
 import { RejectField } from "../../src/footer/permission"
 import { testConfig } from "../fixture/config"
 import { tmpdir } from "../fixture/folder"
-import { toolPart } from "../fixture/tool"
 import { diffImage } from "../fixture/image"
 
 const miniConfig = testConfig()
@@ -183,6 +182,9 @@ async function renderFooter(
     queuedPrompts?: QueuedPrompt[]
     onQueuedPromptAction?: (action: QueuedPromptAction, inboxID: string) => Promise<void>
     outputs?: StreamCommit[]
+    commits?: StreamCommit[]
+    fullscreen?: boolean
+    rows?: number
   } = {},
 ) {
   const [view, setView] = createSignal<FooterView>(input.view ?? { type: "prompt" })
@@ -193,11 +195,13 @@ async function renderFooter(
   const [queuedPrompts, setQueuedPrompts] = createSignal(input.queuedPrompts ?? [])
   const config = { ...(input.miniConfig ?? miniConfig), animations: input.miniConfig?.animations ?? false }
   const [miniSettings, setMini] = createSignal<Settings>(input.miniSettings ?? resolveSettings())
+  const transcript = new Transcript({ shellOutput: () => false, mono: () => false })
+  for (const commit of input.commits ?? []) transcript.append(commit)
   function Harness() {
     return (
       <Keymap.Provider config={config}>
         <FooterLayout
-          fullscreen
+          fullscreen={input.fullscreen ?? true}
           directory={() => "/tmp"}
           findFiles={input.findFiles ?? (async () => [])}
           agents={() => input.agents ?? []}
@@ -235,8 +239,8 @@ async function renderFooter(
           onVariantSelect={() => {}}
           onRows={() => {}}
           onLayout={() => {}}
-          transcript={new Transcript({ shellOutput: () => false, mono: () => false })}
-          rows={() => input.height ?? 8}
+          transcript={transcript}
+          rows={() => input.rows ?? input.height ?? 8}
           onSelect={() => {}}
           onStatus={(status) => input.onStatus?.(status)}
           onSettingChange={(change) => input.onSettingChange?.(change)}
@@ -274,45 +278,48 @@ async function renderFooter(
   }
 }
 
-test("ctrl+o opens the full output of the last command, and esc goes back", async () => {
+test("ctrl+o opens the last entry in place of the prompt, and in full screen where it is", async () => {
   const output = Array.from({ length: 30 }, (_, index) => `row ${index + 1}`).join("\n")
-  const part = toolPart("shell", {
-    status: "completed",
-    input: { command: "bun test" },
-    metadata: { exit: 0 },
-    content: [{ type: "text", text: output }],
-  })
-  const app = await renderFooter({
-    height: 24,
-    outputs: [{ kind: "tool", source: "tool", text: "", phase: "final", partID: part.id, tool: "shell", part }],
-  })
+  const commit: StreamCommit = {
+    kind: "tool",
+    source: "tool",
+    text: "",
+    phase: "final",
+    partID: "activity:a",
+    activity: { id: "a", looks: [], commands: [{ id: "one", command: "bun test", status: "done", output }] },
+  }
+  const app = await renderFooter({ height: 24, fullscreen: false, outputs: [commit] })
   try {
     await app.renderOnce()
     app.mockInput.pressKey("o", { ctrl: true })
-    const frame = await app.waitForFrame((frame) => frame.includes("esc back") && frame.includes("Ran bun test"))
+    const frame = await app.waitForFrame((frame) => frame.includes("esc back") && frame.includes("$ bun test"))
     expect(frame).toContain("row 1")
     app.mockInput.pressEscape()
     await app.waitForFrame((frame) => !frame.includes("esc back"))
   } finally {
     app.cleanup()
   }
+
+  const full = await renderFooter({ height: 50, rows: 4, commits: [commit], outputs: [commit] })
+  try {
+    await full.waitForFrame((frame) => frame.includes("Ran bun test"))
+    full.mockInput.pressKey("o", { ctrl: true })
+    const frame = await full.waitForFrame((frame) => frame.includes("row 30"))
+    expect(frame).not.toContain("esc back")
+    full.mockInput.pressKey("o", { ctrl: true })
+    await full.waitForFrame((frame) => !frame.includes("row 30") && frame.includes("Ran bun test"))
+  } finally {
+    full.cleanup()
+  }
 })
 
-// OpenTUI image teardown crashes Bun 1.3.14's Windows test runner after the assertions pass.
-// Keep the native preview coverage on Linux while the attachment behavior remains covered on both platforms below.
-test.skipIf(process.platform === "win32").each([
-  { width: 80, height: 24, mono: false, preview: true },
-  { width: 24, height: 8, mono: false, preview: true },
-  { width: 80, height: 24, mono: true, preview: true },
-  { width: 80, height: 24, mono: false, preview: false },
-])(
-  "mini pastes, previews, submits, and recalls an image ($width x $height, mono=$mono, preview=$preview)",
+test.each([{ mono: false }, { mono: true }])(
+  "mini pastes, submits, and recalls an image by its bold label (mono=$mono)",
   async (options) => {
     const submitted: Prompt[] = []
     const data = Buffer.from(diffImage).toString("base64")
     const app = await renderFooter({
       ...options,
-      miniConfig: testConfig({ prompt: { image_preview: options.preview } }),
       clipboard: { read: async () => ({ data, mime: "image/png" }) },
       onSubmit: (prompt) => {
         submitted.push(prompt)
@@ -323,23 +330,13 @@ test.skipIf(process.platform === "win32").each([
       await app.renderOnce()
       app.mockInput.pressKey("v", { ctrl: true })
       await app.waitForFrame((frame) => frame.includes("[Image 1]"))
-      const image = app.renderer.root.findDescendantById("mini-prompt-image-0")
-      if (!options.mono && options.preview) {
-        expect(image).toBeInstanceOf(ImageRenderable)
-        if (!(image instanceof ImageRenderable)) throw new Error("Image preview missing")
-        await image.loadPromise
-        expect(image.image?.width).toBe(96)
-        expect(image.fit).toBe("fit")
-        expect(image.width).toBeGreaterThan(0)
-        expect(image.height).toBeGreaterThan(0)
-        expect(image.height).toBeLessThanOrEqual(4)
-        expect(image.x + image.width).toBeLessThanOrEqual(options.width)
-        await app.mockInput.typeText("x")
-        app.mockInput.pressKey("BACKSPACE")
-        await app.renderOnce()
-        expect(app.renderer.root.findDescendantById("mini-prompt-image-0")).toBe(image)
-      }
-      if (options.mono || !options.preview) expect(image).toBeUndefined()
+      const bold = () =>
+        app
+          .captureSpans()
+          .lines.flatMap((line) => line.spans)
+          .filter((span) => span.attributes & TextAttributes.BOLD)
+          .map((span) => span.text)
+      expect(bold()).toContain("[Image 1]")
       app.mockInput.pressEnter()
       await app.waitFor(() => submitted.length === 1)
       expect(submitted[0]).toMatchObject({
@@ -357,6 +354,7 @@ test.skipIf(process.platform === "win32").each([
       await app.waitFor(() => app.renderer.currentFocusedEditor?.plainText === "")
       app.mockInput.pressKey("ARROW_UP")
       await app.waitForFrame((frame) => frame.includes("[Image 1]"))
+      expect(bold()).toContain("[Image 1]")
       app.mockInput.pressEnter()
       await app.waitFor(() => submitted.length === 2)
       expect(submitted[1].parts).toEqual(submitted[0].parts)
@@ -1033,12 +1031,12 @@ test("the full screen setting says it waits for the next start", async () => {
   try {
     await app.mockInput.typeText("full screen")
     await app.renderOnce()
-    expect(app.captureCharFrame()).toMatch(/Full screen +off *\n/)
+    expect(app.captureCharFrame()).toMatch(/Full screen +on · next start *\n/)
 
     app.mockInput.pressKey("ARROW_RIGHT")
     await app.renderOnce()
-    expect(settings().fullscreen).toBe(true)
-    expect(app.captureCharFrame()).toMatch(/Full screen +on · next start *\n/)
+    expect(settings().fullscreen).toBe(false)
+    expect(app.captureCharFrame()).toMatch(/Full screen +off *\n/)
   } finally {
     app.renderer.destroy()
   }
@@ -1866,6 +1864,26 @@ test("footer submits slash autocomplete selections without dispatching shell com
       { text: "/new ", parts: [], delivery: "steer" },
     ])
     expect(app.renderer.currentFocusedEditor?.plainText).toBe("/settings ")
+  } finally {
+    app.cleanup()
+  }
+})
+
+test("the @ menu closes when the cursor leaves the mention, and Enter then keeps the text", async () => {
+  const submitted: string[] = []
+  const app = await renderFooter({
+    agents: [{ id: "explore", name: "Explore", mode: "subagent", hidden: false }],
+    onSubmit: (prompt) => submitted.push(prompt.text) > 0,
+  })
+  try {
+    await app.renderOnce()
+    await app.mockInput.typeText("fix it with @exp")
+    await app.waitForFrame((frame) => frame.includes("@explore") || frame.includes("@Explore"))
+    for (let step = 0; step < 6; step++) app.mockInput.pressArrow("left")
+    await app.waitForFrame((frame) => !/@explore/i.test(frame))
+    app.mockInput.pressEnter()
+    await app.waitFor(() => submitted.length > 0)
+    expect(submitted).toEqual(["fix it with @exp"])
   } finally {
     app.cleanup()
   }

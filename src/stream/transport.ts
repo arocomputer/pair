@@ -22,7 +22,9 @@ import { createFragments, fragmentRef, type Fragments } from "./fragment"
 import { toolImageCommits, userImageCommits, type ImageCommit } from "./image"
 import { messagePrompt } from "../chat/session"
 import { createSubagentTracker, toolCommit } from "./subagent"
-import { liveLook, liveSteps, looksAround, plainRows, stepMatters } from "../chat/step"
+import { editedTotal, liveStep, looksAround, scriptCalls } from "../chat/step"
+import { createHeld } from "./held"
+import { createPace } from "./pace"
 import { normalizeTool } from "../chat/tool"
 import { isToolEvent, permissionTool, streamPartKey, toolFromEvent } from "./tool"
 import { REPLAY_LIMIT } from "../chat/types"
@@ -53,8 +55,10 @@ type StreamInput = {
   sessionID: string
   thinking: () => boolean
   tools?: () => boolean
-  /** Whether tools print all of their output, one by one. */
-  fullTools?: () => boolean
+  /** Whether everything prints in full: thoughts as they are written, and all that commands print. */
+  full?: () => boolean
+  /** Whether a reply that arrives all at once is written out at reading speed. */
+  smooth?: () => boolean
   replay?: boolean
   replayLimit?: number
   footer: FooterApi
@@ -80,6 +84,8 @@ export type Transport = {
   waitForIdle(): Promise<void>
   interruptActiveTurn(): Promise<void>
   selectSubagent(sessionID: string | undefined): void
+  /** Shows the rest of a reply that is being written out. */
+  hurry(): void
   close(): Promise<void>
   settleForm?(sessionID: string, formID: string): void
 }
@@ -130,8 +136,6 @@ type State = {
   imageIDs: Set<string>
   fragments: Fragments
   tools: Map<string, SessionMessageAssistantTool>
-  // Finished reads and searches that still wait to be printed as one line.
-  explored: Array<{ messageID: string; part: SessionMessageAssistantTool }>
   toolSources: Map<string, SessionMessageAssistantTool>
   finishedTools: Set<string>
   toolMessages: Set<string>
@@ -356,22 +360,15 @@ const replayedTypes = new Set<SessionMessageInfo["type"]>(["user", "assistant", 
 // briefly so the output commit renders inside it.
 const SHELL_OUTPUT_GRACE_MS = 1500
 
-// The live line above the prompt: how long a call runs before it shows, and how its output is read.
+/** How long a call runs before it shows above the prompt. */
 const LIVE_DELAY = 80
-const SHELL_POLL = 300
+/** The most that is kept of what a stopped shell wrote. */
 const SHELL_PAGE = 64 * 1024
-const SHELL_TAIL = 4 * 1024
-const LIVE_ROWS = 3
+/** How long the last of a command's output may hold up what comes after it. */
+const SHELL_LAST = 500
 
 function retryStep(retry: NonNullable<SessionMessageAssistant["retry"]>): LiveStep {
   return { text: retry.error.message, retry: { at: retry.at, attempt: retry.attempt } }
-}
-
-function lastRows(text: string) {
-  return plainRows(text)
-    .split("\n")
-    .filter((row) => row.trim())
-    .slice(-LIVE_ROWS)
 }
 
 function skillCommit(messageID: string, name: string, skillID = messageID): StreamCommit {
@@ -472,7 +469,6 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     imageIDs: new Set(),
     fragments: createFragments(),
     tools: new Map(),
-    explored: [],
     toolSources: new Map(),
     finishedTools: new Set(),
     toolMessages: new Set(),
@@ -541,36 +537,51 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     showLive()
   }
 
-  const write = (next: StreamCommit[], patch?: Pick<FooterPatch, "phase" | "status" | "usage">) => {
+  const write = (
+    next: StreamCommit[],
+    patch?: Pick<FooterPatch, "phase" | "status" | "usage">,
+    // Goes above the held activity, which stays held.
+    aside = false,
+  ) => {
     if (state.closed || controller.signal.aborted || input.footer.isClosed) return
-    const summing = state.explored.length > 0 && (next.length > 0 || patch?.phase === "idle")
-    const commits = summing ? [exploredCommit(), ...next] : next
+    const settling = (next.length > 0 && !aside && !held.running()) || patch?.phase === "idle"
+    const activity = settling ? held.take() : undefined
     writeOutput(
       { footer: input.footer, trace: input.trace },
-      { commits, updates: patch ? [{ type: "stream.patch", patch }] : undefined },
+      {
+        commits: activity ? [activity, ...next] : next,
+        updates: patch ? [{ type: "stream.patch", patch }] : undefined,
+      },
     )
-    if (summing) showLive()
+    if (activity) showLive()
   }
 
-  // Takes the reads and searches held so far. Whatever prints next goes below them.
-  const exploredCommit = (): StreamCommit => {
-    const held = state.explored.splice(0)
-    return {
-      kind: "tool",
-      source: "tool",
-      text: "",
-      phase: "final",
-      messageID: held[0]!.messageID,
-      partID: `explored:${held[0]!.part.id}`,
-      directory: input.location?.directory,
-      explored: held.map((item) => item.part),
-      toolState: "completed",
-    }
+  const held = createHeld({
+    sessionID: input.sessionID,
+    directory: input.location?.directory,
+    signal: controller.signal,
+    output: (query, options) => sdk.shell.output(query, options),
+    print: (commit) => {
+      write([commit])
+      // At once, or its rows show both here and in the chat until the next ones do.
+      showLive()
+    },
+    finished: state.finishedTools,
+  })
+
+  /** Whether a thought is held to print as one row. One that isn't stays that way if the settings change meanwhile. */
+  const holdsThought = (messageID: string, partID: string) => {
+    if (input.thinking() && !input.full?.()) return true
+    held.skipThought(messageID, partID)
+    return false
+  }
+
+  const think = (...thought: Parameters<typeof held.think>) => {
+    if (held.think(...thought)) showLiveSoon()
   }
 
   let liveTimer: ReturnType<typeof setTimeout> | undefined
   let liveShown = false
-  let following: { key: string; rows: string[] } | undefined
 
   // A call that ends at once never shows, so the prompt does not jump for it.
   const showLiveSoon = () => {
@@ -582,65 +593,27 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     liveTimer = undefined
     if (state.closed || controller.signal.aborted || input.footer.isClosed) return
     const directory = input.location?.directory
-    const running = state.rootActive ? [...state.tools] : []
-    const others = running.filter(([, part]) => !looksAround(part))
-    // Once the agent moves on to something else, what it looked at can be summed up.
-    if (state.explored.length > 0 && others.length > 0 && others.length === running.length) {
-      write([exploredCommit()])
-    }
-    // The reads and searches not printed yet share one row, worded as it will print.
-    const looks = state.rootActive
-      ? [
-          ...state.explored.map((item) => item.part),
-          ...running.flatMap(([, part]) => (looksAround(part) ? [part] : [])),
-        ]
-      : []
+    // A script shows as the calls it is making. A command has its place in the held activity.
+    const running = (state.rootActive ? [...state.tools.values()] : [])
+      .flatMap((part) => {
+        const calls = part.name === "execute" ? scriptCalls(part) : []
+        return calls.length > 0 ? calls.filter((call) => call.state.status === "running").map(normalizeTool) : [part]
+      })
+      .filter((part) => part.name !== "shell" || part.state.status === "streaming")
+    // Reads and searches that still run share the row they will print in.
+    const looking = running.filter((part) => looksAround(part) && part.state.status !== "streaming")
+    const activity =
+      (state.rootActive ? held.activity(looking) : undefined) ??
+      (looking.length > 0 ? { id: "looking", directory, looks: looking, commands: [] } : undefined)
     const steps = [
       ...(state.rootActive && state.retry ? [state.retry] : []),
-      ...(looks.length > 0 ? [liveLook(looks, directory)] : []),
-      ...others.flatMap(([key, part]) =>
-        liveSteps(part, directory).map((step) => ({
-          ...step,
-          ...(following?.key === key ? { output: following.rows } : {}),
-        })),
-      ),
+      ...running.filter((part) => !looking.includes(part)).map((part) => liveStep(part, directory)),
     ]
-    if (steps.length === 1 && others.length === 1) followShell(...others[0]!)
-    if (steps.length === 0 && !liveShown) return
-    liveShown = steps.length > 0
-    input.footer.event({ type: "stream.tools", steps })
-  }
-
-  // The server does not send a command's output until it ends, so ask for it, as OpenCode's own interface does.
-  const followShell = (key: string, part: SessionMessageAssistantTool) => {
-    if (following || part.name !== "shell" || part.state.status !== "running") return
-    const id = part.state.metadata?.shellID
-    if (typeof id !== "string") return
-    const current = { key, rows: [] as string[] }
-    following = current
-    void (async () => {
-      let cursor = 0
-      let text = ""
-      while (true) {
-        await wait(SHELL_POLL, controller.signal)
-        if (state.closed || controller.signal.aborted || !state.tools.has(key)) return
-        const page = await sdk.shell.output(
-          { id, cursor, limit: SHELL_PAGE, location: input.location && { directory: input.location.directory } },
-          { signal: controller.signal },
-        )
-        text = (text + page.data.output).slice(-SHELL_TAIL)
-        // Only the end shows, so a flood of output is skipped rather than read.
-        cursor = Math.max(page.data.cursor, page.data.size - SHELL_TAIL)
-        if (!page.data.output) continue
-        current.rows = lastRows(text)
-        showLiveSoon()
-      }
-    })()
-      .catch(() => {})
-      .finally(() => {
-        following = undefined
-        if (state.tools.size > 0 && !state.tools.has(key)) showLiveSoon()
-      })
+    if (state.rootActive) held.follow(showLive)
+    else held.unfollow()
+    if (steps.length === 0 && !activity && !liveShown) return
+    liveShown = steps.length > 0 || activity !== undefined
+    input.footer.event({ type: "stream.tools", steps, activity })
   }
 
   let syncedPending: string[] | undefined
@@ -806,12 +779,10 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
 
   const renderTool = (messageID: string, item: SessionMessageAssistantTool, render = true) => {
     const part = normalizeTool(item)
-    if (!showTools()) {
-      rememberToolMessage(messageID)
-      if (!stepMatters(part)) render = false
-    }
+    // Calls that nothing will show, now that tools are hidden, still hold back the text before them.
+    if (!showTools()) rememberToolMessage(messageID)
     // Text held back before tools were turned on goes first.
-    if (showTools()) flushQuietText(messageID)
+    else flushQuietText(messageID)
     const key = streamPartKey(messageID, part.id)
     if (state.finishedTools.has(key)) {
       if (sourcePending(key)) state.toolSources.set(key, part)
@@ -819,20 +790,52 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       return
     }
     state.toolSources.set(key, part)
-    if (part.state.status === "streaming" || part.state.status === "running") {
-      state.tools.set(key, part)
-      showLiveSoon()
-      return
-    }
+    const over = part.state.status === "completed" || part.state.status === "error"
+    // First, as what prints below also draws again what still runs.
+    if (over) state.tools.delete(key)
+    else state.tools.set(key, part)
+    if (part.name === "execute" && part.state.status !== "streaming") renderScript(messageID, part, render)
+    else renderCall(messageID, part, render, part.id)
+    if (!over) return showLiveSoon()
     state.finishedTools.add(key)
-    state.tools.delete(key)
     if (!sourcePending(key)) state.toolSources.delete(key)
     const images = freshImages(toolImageCommits(part, messageID), render)
-    if (render) {
-      if (looksAround(part) && images.length === 0 && !input.fullTools?.()) state.explored.push({ messageID, part })
-      else write([toolCommit(part, messageID, input.location?.directory), ...images])
-    }
+    if (images.length > 0) write(images)
     showLive()
+  }
+
+  /** One call, or what it is so far. `script` is the call that made it, for one that a script made. */
+  const renderCall = (messageID: string, part: SessionMessageAssistantTool, render: boolean, script: string) => {
+    const key = streamPartKey(messageID, part.id)
+    const call = normalizeTool(part)
+    if (state.finishedTools.has(key)) return
+    const over = call.state.status === "completed" || call.state.status === "error"
+    if (over) state.finishedTools.add(key)
+    if (call.name === "shell" && call.state.status !== "streaming") {
+      if (render) held.run(messageID, call, script)
+      return
+    }
+    if (!over || !render) return
+    if (looksAround(call) && call.state.status === "completed") return held.look(messageID, call)
+    held.unlook(messageID, script, call)
+    write([{ ...toolCommit(call, messageID, input.location?.directory), script }], undefined, looksAround(call))
+  }
+
+  /** A script as the calls it made and the files it changed, each as it comes. */
+  const renderScript = (messageID: string, part: SessionMessageAssistantTool, render: boolean) => {
+    const calls = scriptCalls(part)
+    for (const call of calls) renderCall(messageID, call, render, part.id)
+    if (part.state.status === "running" || !render) return
+    held.endScript(part)
+    const commit = toolCommit(part, messageID, input.location?.directory)
+    const edited = editedTotal(calls)
+    if (edited) write([{ ...commit, part: undefined, partID: `${commit.partID}:total`, edited }], undefined, true)
+    if (part.state.status === "streaming") return
+    const failed = part.state.status === "error" || part.state.metadata?.error === true
+    // A script that fails without a call failing, for a syntax error say, still says why.
+    if (calls.length > 0 && (!failed || calls.some((call) => call.state.status === "error"))) return
+    // Its calls have their own entries, so this one is about the script alone.
+    write([{ ...commit, part: { ...part, state: { ...part.state, metadata: { error: failed } } } }])
   }
 
   const renderMessage = (message: SessionMessageInfo, render: boolean, writing = false) => {
@@ -953,6 +956,13 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       if (item.type === "reasoning") {
         const fragment = fragmentRef(message.id, "reasoning", reasoningOrdinal++)
         const update = state.fragments.project(fragment, item.text, render)
+        if (!input.full?.()) {
+          const ended = item.time?.completed ?? (writing ? undefined : (item.time?.created ?? 0))
+          if (render && input.thinking())
+            think(message.id, fragment.partID, item.text, { started: item.time?.created, ended })
+          else held.skipThought(message.id, fragment.partID)
+          continue
+        }
         if (render && input.thinking() && item.text.length > update.previous.length)
           write([
             {
@@ -1029,6 +1039,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
 
   const settleSession = async (initial: OpenCodeClient) => {
     const client = await waitForSession(initial)
+    await caughtUp()
     const projected = await projectedMessages(client, controller.signal)
     for (const message of projected) renderMessage(message, true)
     paintIdle(blockerStatus(state.view))
@@ -1121,6 +1132,13 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       ? globals.data.filter((form) => form.sessionID === "global").map((form) => globalForm(form, globals.location))
       : []
     state.rootActive = input.sessionID in active
+    // Commands that started before Mini listened.
+    if (state.rootActive && held.hasCommands())
+      await client.shell
+        .list({ location: input.location && { directory: input.location.directory } }, options)
+        .then((shells) => shells.data.forEach(held.shellStarted))
+        .catch(() => {})
+    if (!current(attempt)) return
     syncBlockers()
     await subagents.hydrate({
       sdk: client,
@@ -1145,6 +1163,13 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     if (catalogEvents.has(event.type)) {
       if (input.location && event.location && event.location.directory !== input.location.directory) return
       void refreshCatalog(attempt)
+      return
+    }
+    if (event.type === "shell.created") return held.shellStarted(event.data.info)
+    if (event.type === "shell.exited") {
+      const { id, status, exit } = event.data
+      const read = held.shellEnded(id, { ended: event.created, status, exit })
+      pace.hold(Promise.race([read, wait(SHELL_LAST, controller.signal)]))
       return
     }
     const source = sessionID(event)
@@ -1362,6 +1387,9 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       return
     }
     if (event.type === "session.reasoning.started") {
+      const { partID } = fragmentRef(event.data.assistantMessageID, "reasoning", event.data.ordinal)
+      if (holdsThought(event.data.assistantMessageID, partID))
+        think(event.data.assistantMessageID, partID, "", { started: event.created })
       return
     }
     if (event.type === "session.reasoning.delta") {
@@ -1370,6 +1398,10 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
         event.data.delta,
       )
       if (!update) return
+      if (holdsThought(update.messageID, update.partID)) {
+        think(update.messageID, update.partID, update.text, { started: event.created })
+        return
+      }
       if (input.thinking())
         write([
           {
@@ -1388,6 +1420,10 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
         fragmentRef(event.data.assistantMessageID, "reasoning", event.data.ordinal),
         event.data.text,
       )
+      if (holdsThought(update.messageID, update.partID)) {
+        think(update.messageID, update.partID, update.text, { started: event.created, ended: event.created })
+        return
+      }
       if (input.thinking() && event.data.text.length > update.previous.length)
         write([
           {
@@ -1522,6 +1558,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       state.executionEpoch++
       state.retry = undefined
       for (const messageID of [...state.quietText.keys()]) flushQuietText(messageID)
+      if (event.type === "session.execution.interrupted") held.stop()
       paintIdle("")
       const current = state.wait
       if (!current) return
@@ -1538,9 +1575,58 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     }
   }
 
+  type Received = { attempt: Attempt; event: StreamEvent }
+  const pace = createPace<Received>({
+    apply: ({ attempt, event }) => apply(attempt, event),
+    // Text that waits for its step to end, as tools are hidden, needs no pace of its own.
+    smooth: () => input.smooth?.() === true && showTools(),
+    words({ attempt, event }, next) {
+      if (event.type !== "session.text.delta" && event.type !== "session.text.ended") return
+      const fragment = fragmentRef(event.data.assistantMessageID, "text", event.data.ordinal)
+      // Text that may be a repeat is known by the pieces it came in.
+      if (state.fragments.repeats(fragment)) return
+      const delta = (text: string): Received => ({
+        attempt,
+        event: {
+          ...event,
+          type: "session.text.delta",
+          data: {
+            sessionID: event.data.sessionID,
+            assistantMessageID: event.data.assistantMessageID,
+            ordinal: event.data.ordinal,
+            delta: text,
+          },
+        } as StreamEvent,
+      })
+      if (event.type === "session.text.delta") {
+        const text = event.data.delta
+        return {
+          text,
+          take: (size) => delta(text.slice(0, size)),
+          rest: (size) => (size < text.length ? delta(text.slice(size)) : undefined),
+        }
+      }
+      // The end of a text has all of it, with what was never sent before.
+      const shown = state.fragments.value(fragment) ?? ""
+      if (!next || !event.data.text.startsWith(shown)) return
+      const text = event.data.text.slice(shown.length)
+      return { text, take: (size) => delta(text.slice(0, size)), rest: () => ({ attempt, event }) }
+    },
+  })
+
   const receive = (attempt: Attempt, event: StreamEvent) => {
     if (!current(attempt)) return
-    apply(attempt, event)
+    // Only the chat's own events keep their order with its text.
+    if (sessionID(event) === input.sessionID) pace.push({ attempt, event })
+    else apply(attempt, event)
+  }
+
+  /** Waits until the events of a session that settled are on screen. The answer that it settled can overtake them. */
+  const caughtUp = async () => {
+    await pace.idle()
+    if (!input.smooth?.()) return
+    for (let tries = 0; state.rootActive && tries < 20; tries++) await wait(25, controller.signal)
+    await pace.idle()
   }
 
   const hydration = new Map<number, Promise<void>>()
@@ -1616,7 +1702,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
           ])
           if (!current(attempt)) throw new Error("Event stream disconnected")
           state.initial = false
-          for (const event of buffered.splice(0)) apply(attempt, event)
+          for (const event of buffered.splice(0)) receive(attempt, event)
           if (!current(attempt)) throw new Error("Event stream disconnected")
           booting = false
           state.connected = true
@@ -1624,6 +1710,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
           void refreshCatalog(attempt)
           await consume
         } finally {
+          pace.flush()
           connection.abort()
           if (activeAttempt === attempt) activeAttempt = undefined
           if (generation === attempt.generation) generation++
@@ -1799,6 +1886,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
 
   return {
     async admitPromptTurn(next, delivery) {
+      pace.flush()
       if (next.prompt.mode === "shell") throw new Error("This prompt cannot be queued")
       await waitUntilConnected(next.signal)
       const client = sdk
@@ -1817,6 +1905,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       if (settlementClient === client) settlementClient = undefined
     },
     async runPromptTurn(next, admitted) {
+      pace.flush()
       if (next.prompt.mode === "shell") {
         await runShellTurn(next)
         return
@@ -1837,7 +1926,9 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
         admitted,
       )
     },
+    hurry: pace.flush,
     async interruptActiveTurn() {
+      pace.flush()
       // session.interrupt does not reach a running shell, so remove the shell itself. Its ended event prints what it
       // wrote until then.
       const shell = state.shellWait
@@ -1862,7 +1953,9 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       const epoch = state.executionEpoch
       await sdk.session.interrupt({ sessionID: input.sessionID, resume: true }).then(
         () => {
-          if (state.executionEpoch === epoch) paintIdle(blockerStatus(state.view))
+          if (state.executionEpoch !== epoch) return
+          held.stop()
+          paintIdle(blockerStatus(state.view))
         },
         () => {},
       )
@@ -1879,7 +1972,11 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     close() {
       if (!closing) {
         // The next chat uses the same footer, and must not inherit what was running in this one.
+        pace.flush()
+        const activity = held.take()
+        if (activity) write([activity])
         clearTimeout(liveTimer)
+        held.unfollow()
         if (liveShown && !input.footer.isClosed) input.footer.event({ type: "stream.tools", steps: [] })
         state.quietText.clear()
         showHeld()

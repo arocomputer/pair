@@ -232,7 +232,7 @@ export const Info = Schema.Struct({
       }),
       // Mini's own. OpenCode reads past it.
       fullscreen: Schema.optional(Schema.Boolean).annotate({
-        description: "Draw the chat on a screen of Mini's own, instead of printing it into the terminal",
+        description: "Draw the chat on a screen of Mini's own (default); false prints it into the terminal",
       }),
       replay: Schema.optional(Schema.Boolean).annotate({
         description: "Restore session history on resume and terminal resize",

@@ -7,7 +7,7 @@
 // Ctrl-C clears a draft first. Interrupting and exiting take two presses within 5 seconds.
 import { CliRenderEvents, type CliRenderer, type OptimizedBuffer } from "@opentui/core"
 import { render } from "@opentui/solid"
-import { createComponent, createRoot, createSignal, type Accessor, type Setter } from "solid-js"
+import { batch, createComponent, createRoot, createSignal, type Accessor, type Setter } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { Keymap } from "../context/keymap"
 import { createProgramStatus } from "../context/status"
@@ -17,11 +17,12 @@ import { SUBAGENT_PANEL_ROWS, panelLayout } from "./command"
 import { SUBAGENT_INSPECTOR_ROWS } from "./subagent"
 import { TEXTAREA_MIN_ROWS, promptLayout } from "./prompt"
 import { COPY_LABELS, type CopyTarget } from "../chat/copy"
-import { stepMatters } from "../chat/step"
 import type { Update } from "../chat/update"
 import { FooterLayout } from "./view"
 import { Transcript, transcriptText } from "../transcript/transcript"
 import { Printer } from "../transcript/printer"
+import { createClicks } from "./click"
+import { entryBody } from "../transcript/body"
 import { monoFrame } from "../chat/mono"
 import { terminalClipboard, type OwnedClipboardService } from "../context/clipboard"
 import { agentColor, resolveTheme, type MiniTheme } from "../chat/theme"
@@ -34,6 +35,7 @@ import type {
   FooterEvent,
   FooterPatch,
   FooterPromptRoute,
+  Activity,
   LiveStep,
   QueuedPrompt,
   FooterState,
@@ -95,6 +97,8 @@ type FooterOptions = {
   onModelSelect?: (model: NonNullable<Launch["model"]>) => CycleResult | void | Promise<CycleResult | void>
   onVariantSelect?: (variant: string | undefined) => CycleResult | void | Promise<CycleResult | void>
   onInterrupt?: () => void
+  /** Shows the rest of a reply that is being written out. */
+  onHurry?: () => void
   update?: Update
   /** The favorite models, which OpenCode shares. */
   favorites?: Pick<Host["preferences"], "favorites" | "setFavorite">
@@ -120,8 +124,8 @@ const PERMISSION_ROWS = 12
 const FORM_ROWS = 14
 const SUBAGENT_ROWS = SUBAGENT_PANEL_ROWS
 const NOTICE_DURATION = 3000
-// The tools the viewer opens, with the lines that share reads and searches: commands, code the model runs, and changes.
-const OUTPUT_TOOLS = new Set(["shell", "execute", "write", "edit", "patch"])
+// The tools the viewer opens, besides activities: changes, and a script that failed.
+const OUTPUT_TOOLS = new Set(["execute", "write", "edit", "patch"])
 const THEME_REFRESH_DELAYS = [1000, 1000] as const
 
 function createEmptySubagentState(): FooterSubagentState {
@@ -223,8 +227,10 @@ export class Footer implements FooterApi {
   private setSubagent: (next: FooterSubagentState) => void
   private live: Accessor<LiveStep[]>
   private setLive: Setter<LiveStep[]>
+  private activity: Accessor<Activity | undefined>
+  private setActivity: Setter<Activity | undefined>
   private liveGap: Accessor<number>
-  // Commands, scripts and shared lines, as they printed, for the output viewer.
+  // Activities and changes, as they printed, for the output viewer.
   private outputs: Accessor<StreamCommit[]>
   private setOutputs: Setter<StreamCommit[]>
   private setLiveGap: Setter<number>
@@ -238,6 +244,8 @@ export class Footer implements FooterApi {
   private setHistory: Setter<Prompt[]>
   private miniSettings: Accessor<Settings>
   private setMini: Setter<Settings>
+  // The key that opens an entry in full, as the keymap has it.
+  private expandKey: () => string | undefined = () => undefined
   private promptRoute: FooterPromptRoute = { type: "composer" }
   private subagentMenuRows = SUBAGENT_ROWS
   private interruptTimeout: NodeJS.Timeout | undefined
@@ -255,6 +263,7 @@ export class Footer implements FooterApi {
   private paletteRefreshQueued = false
   private themeRefreshTimeouts: NodeJS.Timeout[] = []
   private unsubscribeThemeSignal = () => {}
+  private stopClicks = () => {}
 
   constructor(
     private renderer: CliRenderer,
@@ -327,6 +336,9 @@ export class Footer implements FooterApi {
     const [live, setLive] = createSignal<LiveStep[]>([])
     this.live = live
     this.setLive = setLive
+    const [activity, setActivity] = createSignal<Activity | undefined>()
+    this.activity = activity
+    this.setActivity = setActivity
     const [liveGap, setLiveGap] = createSignal(1)
     this.liveGap = liveGap
     this.setLiveGap = setLiveGap
@@ -355,6 +367,7 @@ export class Footer implements FooterApi {
     this.setStartup = setStartup
     this.transcript = new Transcript({
       shellOutput: () => this.miniSettings().shell_output === "show",
+      quiet: () => this.miniSettings().tools === "hide",
       mono: () => this.miniSettings().mono,
       markdown: options.miniConfig.session?.markdown,
     })
@@ -366,7 +379,7 @@ export class Footer implements FooterApi {
         mono: () => this.miniSettings().mono,
         agentColor: (agent) =>
           agentColor(this.theme().footer, this.agents(), agent ?? this.currentAgentID(), this.miniSettings().mono),
-        imagePreview: options.miniConfig.session?.image_preview === true,
+        expand: () => this.expandKey(),
         held: this.restoring,
         onPrint: this.handlePrint,
       })
@@ -404,6 +417,7 @@ export class Footer implements FooterApi {
     this.renderer.on(CliRenderEvents.THEME_MODE, this.handleThemeRefresh)
     this.renderer.prependInputHandler(this.handleThemeNotification)
     this.unsubscribeThemeSignal = options.subscribeThemeSignal(this.handleThemeSignal)
+    if (this.printer && options.miniConfig.mouse) this.stopClicks = createClicks(renderer)
 
     const footer = this
     void render(
@@ -419,6 +433,8 @@ export class Footer implements FooterApi {
               subagent: footer.subagent,
               queuedPrompts: footer.queuedPrompts,
               live: footer.live,
+              activity: footer.activity,
+              onExpandKey: (key) => (footer.expandKey = key),
               liveGap: footer.liveGap,
               outputs: footer.outputs,
               held,
@@ -643,8 +659,11 @@ export class Footer implements FooterApi {
       queueMicrotask(() => {
         if (this.isGone) return
         this.flush()
-        this.setLiveGap(this.transcript.toolGap())
-        this.setLive(next.steps)
+        batch(() => {
+          this.setLiveGap(this.transcript.toolGap(next.activity !== undefined))
+          this.setActivity(next.activity)
+          this.setLive(next.steps)
+        })
       })
       return
     }
@@ -721,7 +740,7 @@ export class Footer implements FooterApi {
       partID &&
       commit.kind === "tool" &&
       commit.phase === "final" &&
-      (commit.explored || (commit.part && OUTPUT_TOOLS.has(commit.part.name)))
+      (commit.activity || (commit.part && OUTPUT_TOOLS.has(commit.part.name)))
     ) {
       this.setOutputs((list) =>
         list.some((item) => item.partID === partID)
@@ -729,12 +748,7 @@ export class Footer implements FooterApi {
           : [...list, commit],
       )
     }
-    if (
-      this.miniSettings().tools === "hide" &&
-      toolTranscript(commit) &&
-      ![commit.part, ...(commit.explored ?? [])].some((part) => part && stepMatters(part))
-    )
-      return
+    if (this.miniSettings().tools === "hide" && hiddenTool(commit)) return
     // A resumed session may bring back a summary from before the setting changed.
     if (this.miniSettings().turn_summary === "hide" && commit.summary) return
     const last = this.queue.at(-1)
@@ -771,6 +785,8 @@ export class Footer implements FooterApi {
     this.queue.length = 0
     this.setHeld(undefined)
     this.setLive([])
+    this.setActivity(undefined)
+    this.setOutputs([])
     this.transcript.reset()
     this.printer?.reset()
     if (splash) this.transcript.splash(splash)
@@ -781,7 +797,7 @@ export class Footer implements FooterApi {
     // Printed as it went.
     if (this.printer) return ""
     this.flush()
-    return transcriptText(this.transcript.items(), this.theme(), this.miniSettings().mono)
+    return transcriptText(this.transcript.items(), this.theme(), this.miniSettings().mono, this.renderer.terminalWidth)
   }
 
   public currentTheme(): MiniTheme {
@@ -882,21 +898,16 @@ export class Footer implements FooterApi {
   }
 
   // The terminal rewraps what was printed into it when its width changes, and leaves the footer's old rows among them.
-  // So the terminal is cleared, its history too, and the chat printed again at the new width.
+  // So it is cleared, its history too, and the chat printed again at the new width.
   private reprint(): void {
     if (!this.printer || this.width === this.renderer.terminalWidth) return
     this.width = this.renderer.terminalWidth
-    try {
+    this.printer.reprint(() => {
       this.renderer.resetSplitFooterForReplay({ clearSavedLines: true })
-    } catch {
-      // The terminal is lent to an editor. It is cleared when it comes back.
-      return
-    }
-    this.flush()
-    this.kept = this.tail
-    this.printer.reset()
+      this.kept = this.tail
+    })
     if (!this.restoring) return
-    // The terminal no longer has the chat, so it prints as it loads.
+    // The terminal will no longer have the chat, so it prints as it loads.
     this.restoring = false
     this.printer.resume(false)
   }
@@ -1210,6 +1221,7 @@ export class Footer implements FooterApi {
     const next = this.state().interrupt + 1
     this.patch({ interrupt: next })
 
+    this.options.onHurry?.()
     if (next < 2) {
       this.armInterruptTimer()
       return true
@@ -1340,6 +1352,7 @@ export class Footer implements FooterApi {
     this.renderer.off(CliRenderEvents.THEME_MODE, this.handleThemeRefresh)
     this.renderer.removeInputHandler(this.handleThemeNotification)
     this.unsubscribeThemeSignal()
+    this.stopClicks()
     for (const timeout of this.themeRefreshTimeouts) clearTimeout(timeout)
     this.themeRefreshTimeouts.length = 0
     this.prompts.clear()
@@ -1359,8 +1372,11 @@ export class Footer implements FooterApi {
   }
 }
 
-function toolTranscript(commit: StreamCommit) {
-  return commit.kind === "tool" || commit.partID?.startsWith("skill:")
+/** Whether an entry has nothing to show while tool calls are hidden. */
+function hiddenTool(commit: StreamCommit) {
+  if (commit.partID?.startsWith("skill:")) return true
+  if (commit.kind === "tool" && commit.image) return true
+  return commit.kind === "tool" && entryBody(commit, { quiet: true }).type === "none"
 }
 
 /** @internal Exported for queue identity regression tests. */

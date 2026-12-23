@@ -48,7 +48,7 @@ export const Definitions = {
 
   "app.exit": keybind("ctrl+c,ctrl+d,<leader>q", "Exit the application"),
   "app.clear": keybind("ctrl+l", "Clear the screen in mini"),
-  "tool.output": keybind("ctrl+o", "Open the last command or shared line in full in mini"),
+  "tool.output": keybind("ctrl+o", "Open the last commands, thought or cut diff in full in mini"),
   "app.debug": keybind("none", "Toggle debug panel"),
   "app.console": keybind("none", "Toggle console"),
   "app.scrap": keybind("none", "Open scrap screen"),

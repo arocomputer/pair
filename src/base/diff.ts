@@ -106,3 +106,93 @@ export function clipPatch(patch: string, limit: number) {
   })
   return { patch: patch.slice(0, starts[0]!.index) + kept.join(""), hidden: total - limit }
 }
+
+/** The patch with at most `keep` unchanged rows around each change. A hunk whose changes are then far apart is split. */
+export function trimContext(patch: string, keep: number) {
+  const starts = [...patch.matchAll(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/gm)]
+  if (starts.length === 0) return patch
+  const hunks = starts.flatMap((match, index) => {
+    const rows = patch
+      .slice(match.index + match[0].length + 1, starts[index + 1]?.index)
+      .replace(/\n$/, "")
+      .split("\n")
+    const changed = rows.map((row) => /^[+\-\\]/.test(row))
+    const kept = rows.map((_, at) => changed.slice(Math.max(0, at - keep), at + keep + 1).some(Boolean))
+    let [before, after] = [Number(match[1]), Number(match[2])]
+    const out: string[] = []
+    for (let at = 0; at < rows.length;) {
+      const end = kept.indexOf(!kept[at], at)
+      const slice = rows.slice(at, end === -1 ? undefined : end)
+      const size = (other: string) => slice.filter((row) => !row.startsWith(other) && !row.startsWith("\\")).length
+      const [old, now] = [size("+"), size("-")]
+      if (kept[at]) out.push(`@@ -${before},${old} +${after},${now} @@${match[3]}\n${slice.join("\n")}\n`)
+      before += old
+      after += now
+      at += slice.length
+    }
+    return out
+  })
+  return patch.slice(0, starts[0]!.index) + hunks.join("")
+}
+
+/** Several changes to one file as one patch, in order. A change that only rewrites what an earlier one wrote joins it. */
+export function joinPatches(patches: string[]) {
+  const side = (rows: string[], other: string) =>
+    rows.filter((row) => !row.startsWith(other)).map((row) => row.slice(1))
+  const same = (left: string[], right: string[]) => left.join("\n") === right.join("\n")
+  const hunks: Array<{ before: number; after: number; note: string; rows: string[] }> = []
+  for (const patch of patches) {
+    const starts = [...patch.matchAll(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/gm)]
+    starts.forEach((match, index) => {
+      const rows = patch
+        .slice(match.index + match[0].length + 1, starts[index + 1]?.index)
+        .replace(/\n$/, "")
+        .split("\n")
+        .filter((row) => !row.startsWith("\\"))
+      const [before, after] = [Number(match[1]), Number(match[2])]
+      const old = side(rows, "+")
+      const earlier = hunks.find((hunk) => hunk.after === before && same(side(hunk.rows, "-"), old))
+      if (!earlier) return hunks.push({ before, after, note: match[3]!, rows })
+      const [from, to] = [side(earlier.rows, "+"), side(rows, "-")]
+      const top = from.findIndex((row, at) => row !== to[at])
+      const start = top === -1 ? Math.min(from.length, to.length) : top
+      const most = Math.min(from.length, to.length) - start
+      let end = 0
+      while (end < most && from.at(-1 - end) === to.at(-1 - end)) end++
+      earlier.rows = [
+        ...from.slice(0, start).map((row) => ` ${row}`),
+        ...from.slice(start, from.length - end).map((row) => `-${row}`),
+        ...to.slice(start, to.length - end).map((row) => `+${row}`),
+        ...to.slice(to.length - end).map((row) => ` ${row}`),
+      ]
+    })
+  }
+  const changed = hunks.filter((hunk) => hunk.rows.some((row) => !row.startsWith(" ")))
+  if (changed.length === 0) return ""
+  return (
+    patches[0]!.slice(0, patches[0]!.search(/^@@/m)) +
+    changed
+      .map(({ before, after, note, rows }) => {
+        const [old, now] = [side(rows, "+").length, side(rows, "-").length]
+        return `@@ -${before},${old} +${after},${now} @@${note}\n${rows.join("\n")}\n`
+      })
+      .join("")
+  )
+}
+
+/**
+ * The patch with its invisible characters drawn: a carriage return as `␍`, ctrl+c as `␃`. OpenTUI starts a row at a
+ * carriage return, so one would add a row that is not in the file. In a file where every line ends in one, as Windows
+ * writes them, they say nothing and are left out.
+ */
+export function drawControls(patch: string) {
+  if (!/[\x00-\x08\x0b-\x1f\x7f]/.test(patch)) return patch
+  const rows = patch.slice(patch.search(/^@@/m)).split("\n")
+  // The end of the last line is its own character when no newline follows it.
+  const windows = !rows.some(
+    (row, index) => /^[ +-]/.test(row) && !row.endsWith("\r") && !rows[index + 1]?.startsWith("\\"),
+  )
+  return (windows ? patch.replace(/\r\n(?!\\)/g, "\n") : patch).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, (char) =>
+    char === "\x7f" ? "␡" : String.fromCharCode(0x2400 + char.charCodeAt(0)),
+  )
+}
