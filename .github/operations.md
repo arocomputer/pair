@@ -12,8 +12,8 @@ Nothing is public before step 3, except the tag. If a job fails, use **Re-run fa
 over would find the version already tagged and stop. A version such as `v0.2.0-rc.1` is a pre-release and stays out of
 Homebrew.
 
-With the first release, also add Mini to the table in the tap's README and replace "Not released yet" in ours with
-`brew install fschrhunt/tap/mini`.
+With the first release, also add Mini to the table in the tap's README, replace "Mini has no release yet" in
+`README.md` and `docs/install.md`, and show `brew install fschrhunt/tap/mini` there.
 
 ## What runs by itself
 

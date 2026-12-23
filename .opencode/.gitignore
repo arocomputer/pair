@@ -1,0 +1,4 @@
+# Local state in this checkout. The project config and Mini's own skills and commands are tracked.
+worktrees/
+references/
+node_modules/

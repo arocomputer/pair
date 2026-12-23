@@ -4,26 +4,27 @@ body:
   - type: markdown
     attributes:
       value: |
-        Report vulnerabilities privately, from this repository's Security tab. Remove secrets and
-        private code from anything you paste.
+        Report vulnerabilities privately from this repository's Security tab. Remove secrets and
+        private code from anything you paste. Problems with models, logins or tools belong to OpenCode.
   - type: textarea
     id: reproduction
     attributes:
       label: Reproduction
-      description: The steps, with a screenshot or recording if it is about how something looks.
+      description: Steps to reproduce, including the command or prompt. Add a screenshot or recording if it is about how something looks.
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
       label: Expected and actual result
+      description: What you expected, and what happened instead.
     validations:
       required: true
   - type: textarea
     id: doctor
     attributes:
       label: Output of `mini doctor`
-      description: It has your versions and terminal, and no passwords.
+      description: It includes Mini, OpenCode, server, settings, theme and terminal details, without passwords.
       render: text
     validations:
       required: true
@@ -34,3 +35,6 @@ body:
       options:
         - macOS
         - Linux
+        - Other
+    validations:
+      required: true

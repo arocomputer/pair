@@ -82,7 +82,7 @@ test("every source file opens with a comment on what it is for", () => {
 
 test("every link between the Markdown files points at a file", () => {
   const broken = tracked
-    .filter((file) => file.endsWith(".md") && !file.startsWith(".agents/"))
+    .filter((file) => file.endsWith(".md"))
     .flatMap((page) =>
       [...read(page).matchAll(/\]\((?![a-z]+:|#)([^)#\s]+)[^)]*\)/g)]
         .filter((match) => !existsSync(path.join(root, path.dirname(page), match[1]!)))
