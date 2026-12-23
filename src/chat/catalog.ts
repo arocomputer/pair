@@ -53,6 +53,7 @@ export function toProviders(providers: CurrentProvider[], models: CurrentModel[]
     grouped.set(provider.id, {
       id: provider.id,
       name: provider.name,
+      integrationID: provider.integrationID,
       models: {},
     })
   }

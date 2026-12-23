@@ -2,10 +2,11 @@
 // The chat Mini holds and draws: how commits become entries, and how the view follows, scrolls and resizes.
 import { expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
-import { TextAttributes, type Renderable } from "@opentui/core"
+import { createTestRenderer } from "@opentui/core/testing"
+import { TextAttributes, type RGBA, type Renderable } from "@opentui/core"
 import { createRoot, createSignal } from "solid-js"
 import { Keymap } from "../../src/context/keymap"
-import { THEME_DARK, THEME_MONO } from "../../src/chat/theme"
+import { THEME_DARK, THEME_MONO, resolveTheme } from "../../src/chat/theme"
 import { Transcript, TranscriptView, transcriptText } from "../../src/transcript/transcript"
 import type { StreamCommit } from "../../src/chat/types"
 import { testConfig } from "../fixture/config"
@@ -39,7 +40,6 @@ async function view(
           busy={() => false}
           tail={() => null}
           keys={() => true}
-          onSelect={() => {}}
           opened={() => new Set()}
           onOpen={() => {}}
           mouse={false}
@@ -117,13 +117,169 @@ test("scrolled up, what is on screen stays put while new entries arrive, and the
     await app.mockMouse.scroll(5, 5, "up")
     const scrolled = await app.frame()
     expect(scrolled).not.toContain("message 29")
-    expect(scrolled).toContain("more below")
+    expect(scrolled).toContain("↓ new below")
     chat.append(user("message 30"))
-    expect(await app.frame()).toBe(scrolled)
+    const corner = /↓ .* below/
+    const later = await app.frame()
+    expect(later).toContain("↓ new below")
+    expect(app.rows(later.replace(corner, ""))).toEqual(app.rows(scrolled.replace(corner, "")))
     app.mockInput.pressKey("END", { ctrl: true })
     const end = app.rows(await app.frame())
     expect(end.at(-1)).toContain("message 30")
-    expect(end.join("\n")).not.toContain("more below")
+    expect(end.join("\n")).not.toContain("new below")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("scrolled up, the corner stays new below when an error or a message arrives", async () => {
+  const chat = transcript()
+  for (let index = 0; index < 30; index += 1) chat.append(user(`message ${index}`))
+  const app = await view(chat, { width: 40, height: 10 })
+  const color = () =>
+    app
+      .captureSpans()
+      .lines.flatMap((line) => line.spans)
+      .find((span) => span.text.includes("new below"))
+      ?.fg.toInts()
+  try {
+    await app.frame()
+    await app.mockMouse.scroll(5, 5, "up")
+    await app.mockMouse.scroll(5, 5, "up")
+    expect(await app.frame()).toContain("↓ new below")
+    chat.append({ kind: "error", source: "system", text: "The provider failed", phase: "start" })
+    expect(await app.frame()).toContain("↓ new below")
+    expect(color()).toEqual((THEME_DARK.block.muted as RGBA).toInts())
+    chat.append(user("go on"))
+    expect(await app.frame()).toContain("↓ new below")
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("a reply after a tall command leaves no blank rows between it and the prompt, during the turn and after", async () => {
+  const chat = transcript()
+  chat.append(user("hi"))
+  const [busy, setBusy] = createSignal(true)
+  const [running, setRunning] = createSignal(true)
+  // A command with its output takes five rows, and one once it is over.
+  const app = await view(chat, { width: 40, height: 20 }, { busy, tail: () => <box height={running() ? 5 : 0} /> })
+  const height = () => app.renderer.root.getChildren()[0]!.height
+  try {
+    await app.frame()
+    expect(height()).toBe(6)
+    // Over, but the reply is still to come: the prompt stays where it is.
+    chat.append({ kind: "system", source: "system", text: "Ran ls", phase: "final" })
+    setRunning(false)
+    await app.frame()
+    expect(height()).toBe(6)
+    chat.append({
+      kind: "assistant",
+      source: "assistant",
+      text: "Hello!",
+      phase: "progress",
+      messageID: "a",
+      partID: "a",
+    })
+    await app.frame()
+    expect(height()).toBe(5)
+    setBusy(false)
+    await app.frame()
+    expect(height()).toBe(5)
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("a click on the corner that says new below goes to the end", async () => {
+  const chat = transcript()
+  for (let index = 0; index < 30; index += 1) chat.append(user(`message ${index}`))
+  const app = await view(chat, { width: 40, height: 10 }, { mouse: true })
+  const color = () => {
+    const spans = app.captureSpans().lines.flatMap((line) => line.spans)
+    return spans.find((span) => span.text.includes("new below"))?.fg.toInts()
+  }
+  try {
+    await app.frame()
+    await app.mockMouse.scroll(5, 5, "up")
+    await app.mockMouse.scroll(5, 5, "up")
+    const scrolled = await app.frame()
+    // The corner covers the whole line, so no message shows beside it.
+    expect(app.rows(scrolled).at(-1)).toMatch(/^\s+↓ new below$/)
+    expect(color()).toEqual((THEME_DARK.block.muted as RGBA).toInts())
+    await app.mockMouse.moveTo(35, 9)
+    await app.frame()
+    expect(color()).toEqual((THEME_DARK.block.text as RGBA).toInts())
+    await app.mockMouse.click(35, 9)
+    expect(app.rows(await app.frame()).at(-1)).toContain("message 29")
+    expect(color()).toBeUndefined()
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("a thought is muted whatever is in it, after a label in the theme's colour for emphasis", async () => {
+  const chat = transcript()
+  chat.append({
+    kind: "reasoning",
+    source: "reasoning",
+    text: "Thinking: **Why** `cut` it?",
+    phase: "progress",
+    messageID: "a",
+    partID: "a",
+  })
+  const resources = await createTestRenderer({})
+  const theme = await resolveTheme(resources.renderer, { name: "opencode", mode: "dark" })
+  const app = await view(chat, { width: 40, height: 5 }, { theme: () => theme })
+  try {
+    while (!(await app.frame()).includes("Thinking: Why cut it?")) await Bun.sleep(5)
+    const spans = app.captureSpans().lines.flatMap((line) => line.spans)
+    const color = (text: string) => spans.find((span) => span.text.includes(text))?.fg.toInts()
+    const muted = (theme.block.muted as RGBA).toInts()
+    expect(color("Thinking:")).toEqual(theme.block.syntax!.getStyle("markup.italic")!.fg!.toInts())
+    expect(color("Thinking:")).not.toEqual(muted)
+    for (const word of ["Why", "cut", "it?"]) expect(color(word)).toEqual(muted)
+  } finally {
+    app.renderer.destroy()
+    theme.block.syntax?.destroy()
+    resources.renderer.destroy()
+  }
+})
+
+test("an error says so in red, then what went wrong and what to do in the colour of text", async () => {
+  const chat = transcript()
+  chat.append({ kind: "error", source: "system", text: "It broke\nTry again.", phase: "start" })
+  const app = await view(chat, { width: 40, height: 5 })
+  try {
+    expect(app.rows(await app.frame()).slice(0, 2)).toEqual(["Error: It broke", "Try again."])
+    const spans = app.captureSpans().lines.flatMap((line) => line.spans)
+    const color = (text: string) => spans.find((span) => span.text.includes(text))?.fg.toInts()
+    expect(color("Error:")).toEqual((THEME_DARK.entry.error.body as RGBA).toInts())
+    expect(color("It broke")).toEqual((THEME_DARK.block.text as RGBA).toInts())
+    expect(color("Try again.")).toEqual((THEME_DARK.block.text as RGBA).toInts())
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("the wheel goes through an entry taller than the screen, down to the end and back up", async () => {
+  const chat = transcript()
+  const tall = Array.from({ length: 40 }, (_, index) => `row ${index}.`)
+  for (const text of ["before", tall.join("\n"), "after"]) chat.append(user(text))
+  const app = await view(chat, { width: 40, height: 10 })
+  const read = async (direction: "up" | "down", until: string) => {
+    let read = await app.frame()
+    for (let notch = 0; notch < 20; notch += 1) {
+      await app.mockMouse.scroll(5, 5, direction)
+      const frame = await app.frame()
+      read += frame
+      if (frame.includes(until)) break
+    }
+    return ["before", ...tall, "after"].filter((row) => !read.includes(row))
+  }
+  try {
+    expect(await read("up", "before")).toEqual([])
+    expect(await read("down", "after")).toEqual([])
   } finally {
     app.renderer.destroy()
   }
@@ -195,6 +351,14 @@ test("the chat prints as plain text with the blank rows the screen shows", () =>
   const chat = transcript()
   chat.append(user("why is it slow", "msg_1"))
   chat.append({
+    kind: "reasoning",
+    source: "reasoning",
+    messageID: "msg_1",
+    partID: "prt_0",
+    phase: "progress",
+    text: "Thinking: Two reads?",
+  })
+  chat.append({
     kind: "assistant",
     source: "assistant",
     messageID: "msg_1",
@@ -203,7 +367,9 @@ test("the chat prints as plain text with the blank rows the screen shows", () =>
     text: "It reads **twice**.",
   })
   chat.finish()
-  expect(transcriptText(chat.items(), THEME_MONO, true)).toBe("| why is it slow\n\nIt reads **twice**.\n")
+  expect(transcriptText(chat.items(), THEME_MONO, true)).toBe(
+    "| why is it slow\n\nThinking: Two reads?\n\nIt reads **twice**.\n",
+  )
   expect(transcriptText([], THEME_MONO, true)).toBe("")
 })
 

@@ -4,15 +4,18 @@ import {
   createHostClipboard,
   createRendererClipboardAdapter,
   decodePasteBytes,
+  type ClipboardSelection,
   type ClipboardService as CoreClipboardService,
   type RendererClipboardBoundary,
 } from "@opentui/core"
 
 /** What a clipboard can do. */
 export type ClipboardContent = Readonly<{ data: string; mime: string }>
+/** Where a copy goes. The first decides whether it worked; the others are tried. */
+export type ClipboardSelections = readonly [ClipboardSelection, ...ClipboardSelection[]]
 export type ClipboardService = Readonly<{
   read(): Promise<ClipboardContent | undefined>
-  write(text: string): Promise<void>
+  write(text: string, selections?: ClipboardSelections): Promise<void>
 }>
 
 export type OwnedClipboardService = Required<ClipboardService> & Readonly<{ dispose(): Promise<void> }>
@@ -58,12 +61,15 @@ export function createClipboardAdapter(clipboard: CoreClipboardService): OwnedCl
       }
       throw new Error(`Unexpected clipboard MIME type: ${result.representation.mimeType}`)
     },
-    async write(text) {
+    async write(text, selections = ["clipboard"]) {
       // OpenTUI rejects NUL before any destination; host clipboard text cannot contain it.
-      const result = await clipboard.writeText(text.replaceAll("\0", ""), {
-        destination: "all-available",
-        selection: "clipboard",
-      })
+      const payload = text.replaceAll("\0", "")
+      const [first] = await Promise.allSettled(
+        selections.map((selection) => clipboard.writeText(payload, { destination: "all-available", selection })),
+      )
+      if (!first) return
+      if (first.status === "rejected") throw first.reason
+      const result = first.value
       if (result.host.status === "written" || result.terminal.status === "attempted") return
       if (result.host.status === "failed") throw result.host.error
       throw new Error(`Clipboard write failed (host: ${result.host.status}, terminal: ${result.terminal.status})`)

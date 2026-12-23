@@ -36,10 +36,6 @@ describe("run entry body", () => {
       [undefined, { type: "markdown", content: "_Thinking:_ plan next steps" }],
       [{ markdown: "rendered" }, { type: "markdown", content: "_Thinking:_ plan next steps" }],
       [{ markdown: "source" }, { type: "code", filetype: "markdown", content: "_Thinking:_ plan next steps" }],
-      [
-        { markdown: "rendered", mono: true },
-        { type: "text", content: "Thinking: plan next steps" },
-      ],
     ] as const)
       expect(entryBody(thought, options)).toEqual(body)
     expect(

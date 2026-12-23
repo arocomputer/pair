@@ -110,7 +110,7 @@ export function RejectField(props: {
       focusedTextColor={props.theme.formfieldFocusedText}
       backgroundColor={props.theme.surface}
       focusedBackgroundColor={props.theme.formfieldFocusedBg}
-      cursorColor={props.theme.formfieldFocusedText}
+      cursorColor={props.theme.cursor}
       focused={!props.disabled}
       onSubmit={props.onConfirm}
       onContentChange={() => {

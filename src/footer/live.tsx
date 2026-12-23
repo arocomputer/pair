@@ -1,7 +1,6 @@
 /** @jsxImportSource @opentui/solid */
-// What is going on right now, at the end of the transcript: what the model thinks, looks at or runs, tool calls that
+// What is going on right now, at the end of the transcript: what the model looks at or runs, tool calls that
 // change something, and a failed model call that will be tried again. Each leaves its result in the transcript.
-import type { ColorInput } from "@opentui/core"
 import { Index, Show, type Accessor } from "solid-js"
 import stringWidth from "string-width"
 import { Locale } from "../base/locale"
@@ -9,7 +8,6 @@ import { activityRows, seconds, type Row } from "../chat/activity"
 import { monoText } from "../chat/mono"
 import type { MiniTheme } from "../chat/theme"
 import type { Activity, LiveStep } from "../chat/types"
-import { Pulse } from "../component/pulse"
 import { ActivityView } from "../transcript/activity"
 
 const MAX_STEPS = 4
@@ -59,9 +57,6 @@ export function LiveView(props: {
   now: Accessor<number>
   theme: Accessor<MiniTheme>
   mono: boolean
-  color: Accessor<ColorInput>
-  // Animations are off: the marks stay still.
-  still: boolean
   open?: boolean
   onToggle?: () => void
 }) {
@@ -100,8 +95,6 @@ export function LiveView(props: {
             rows={props.rows().activity}
             theme={props.theme()}
             mono={props.mono}
-            color={props.color()}
-            still={props.still}
             open={props.open}
             onToggle={props.onToggle}
           />
@@ -110,37 +103,27 @@ export function LiveView(props: {
           </Show>
         </Show>
         <Show when={props.rows().hidden > 0}>
-          <text fg={theme().muted} wrapMode="none" height={1} paddingLeft={2}>
+          <text fg={theme().muted} wrapMode="none" height={1}>
             {plain(`… ${props.rows().hidden} more`)}
           </text>
         </Show>
         <Index each={props.rows().steps}>
           {(step) => (
-            <box width="100%" height={1} flexDirection="row" gap={1}>
-              <box width={1} flexShrink={0}>
-                <Show
-                  when={step().retry}
-                  fallback={<Pulse mark={props.mono ? "*" : "▪"} color={props.color()} still={props.still} />}
-                >
-                  <text fg={theme().warning}>{props.mono ? "!" : "⚠"}</text>
-                </Show>
-              </box>
-              <Show
-                when={step().retry}
-                fallback={
-                  <text fg={theme().text} wrapMode="none">
-                    <span style={{ fg: theme().muted }}>{verb(step())}</span>
-                    {clip(step().text, props.width() - 2 - stringWidth(verb(step()) + detail(step()) + time(step())))}
-                    <span style={{ fg: theme().muted }}>{plain(detail(step()))}</span>
-                    <span style={{ fg: theme().muted, bold: true }}>{time(step())}</span>
-                  </text>
-                }
-              >
-                <text fg={theme().warning} wrapMode="none">
-                  {clip(retry(step()), props.width() - 2)}
+            <Show
+              when={step().retry}
+              fallback={
+                <text fg={theme().text} wrapMode="none" height={1}>
+                  <span style={{ fg: theme().muted }}>{verb(step())}</span>
+                  {clip(step().text, props.width() - stringWidth(verb(step()) + detail(step()) + time(step())))}
+                  <span style={{ fg: theme().muted }}>{plain(detail(step()))}</span>
+                  <span style={{ fg: theme().muted, bold: true }}>{time(step())}</span>
                 </text>
-              </Show>
-            </box>
+              }
+            >
+              <text fg={theme().warning} wrapMode="none" height={1}>
+                {clip(retry(step()), props.width())}
+              </text>
+            </Show>
           )}
         </Index>
       </box>

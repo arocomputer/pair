@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { RGBA } from "@opentui/core"
-import { entrySplashLayout, exitText } from "../../src/transcript/splash"
+import { entrySplashLayout, exitText, nearestColors } from "../../src/transcript/splash"
 import { stringWidth } from "../../src/base/width"
 
 const preview = "1.18.4-preview.abcd1234567890"
@@ -103,4 +103,10 @@ test("the exit text paints in the colours the theme means: default, palette or e
   expect(text).toContain(`\x1b[1;39mmini -s ${sessionID}`)
   expect(text).toContain("\x1b[38;5;8mContinue ")
   expect(text).toContain(";49m")
+})
+
+test("a terminal without exact colours gets the nearest of its 256", () => {
+  expect(nearestColors("\x1b[1;38;2;255;0;0;48;2;0;0;0mred\x1b[0m \x1b[39mplain")).toBe(
+    "\x1b[1;38;5;196;48;5;16mred\x1b[0m \x1b[39mplain",
+  )
 })

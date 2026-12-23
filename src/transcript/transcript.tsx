@@ -20,11 +20,11 @@ import {
   type JSX,
 } from "solid-js"
 import { Keymap } from "../context/keymap"
-import { entryBody, entryCanStream, entryDone } from "./body"
+import { ERROR, entryBody, entryCanStream, entryDone } from "./body"
 import { entryLook } from "./style"
 import { activityRows, opens } from "../chat/activity"
 import { ARMS, MONO_ARMS } from "./activity"
-import { EntryContent, MARKS, MONO_MARKS, sameEntryGroup, separatorRows } from "./entry"
+import { EntryContent, SIGNS, sameEntryGroup, separatorRows } from "./entry"
 import { entrySplashLayout, paint } from "./splash"
 import { monoText } from "../chat/mono"
 import { ATTACHMENT_LABEL } from "../prompt/attachment"
@@ -147,7 +147,7 @@ export class Transcript {
     if (this.active?.content.trim()) return 1
     if (activity) return this.items().length > 0 ? 1 : 0
     const row: StreamCommit = { kind: "tool", source: "tool", text: "", phase: "final", partID: "live" }
-    const body: EntryBody = { type: "structured", snapshot: { kind: "steps", items: [{ mark: "done", title: "" }] } }
+    const body: EntryBody = { type: "structured", snapshot: { kind: "steps", items: [{ kind: "done", title: "" }] } }
     return this.gap(row, body)
   }
 
@@ -207,9 +207,8 @@ export function itemText(item: Item): string {
   const body = item.body()
   if (body.type === "none") return ""
   if (body.type === "activity") {
-    const { commands, looks, thought, waits } = body.activity
+    const { commands, looks, waits } = body.activity
     return [
-      thought?.text,
       ...looks.flatMap((look) => ("input" in look.state ? Object.values(look.state.input).map(String) : [])),
       ...commands.flatMap((command) => [command.command, command.output]),
       ...(waits ?? []).map((wait) => wait.text),
@@ -235,17 +234,15 @@ export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean, w
   const plain = (text: string) => (mono ? monoText(text) : text)
   const muted = (text: string) => paint(plain(text), theme.block.muted, { mono })
   const step = (item: Step) => [
-    paint((mono ? MONO_MARKS : MARKS)[item.mark], item.mark === "failed" ? theme.entry.error.body : theme.block.muted, {
-      mono,
-    }) +
-      " " +
+    (SIGNS[item.kind] ? paint(`${SIGNS[item.kind]} `, theme.block.muted, { mono }) : "") +
       paint(plain(item.title), theme.block.text, { mono }) +
       muted(
         (item.note ? `  ${item.note}` : "") +
           (item.added ? `  +${item.added}` : "") +
           (item.removed ? ` -${item.removed}` : "") +
-          (item.detail ? ` · ${item.detail}` : ""),
-      ),
+          (item.detail && item.kind !== "failed" ? ` · ${item.detail}` : ""),
+      ) +
+      (item.kind === "failed" ? paint(plain(` · ${item.detail ?? "failed"}`), theme.entry.error.body, { mono }) : ""),
     // A diff prints as its counts, so the line for what was left out of it has nothing to follow.
     ...((item.diff ? undefined : item.output)?.split("\n").map((line) => muted(`  ${line}`)) ?? []),
   ]
@@ -262,15 +259,12 @@ export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean, w
     if (body.type === "none") return []
     if (body.type === "activity")
       return activityRows(body.activity, { width: width - (mono ? 4 : 0), now: Date.now() }).map((row) => {
-        const failed = row.mark === "failed"
-        const mark = !row.mark ? "" : mono ? (failed ? "! " : "* ") : "● "
         const arm = row.arm ? (mono ? MONO_ARMS : ARMS)[row.arm] : ""
-        const tones = { text: theme.block.text, muted: theme.block.muted, error: theme.entry.error.body }
+        const colors = { text: theme.block.text, muted: theme.block.muted, error: theme.entry.error.body }
         return (
           " ".repeat(row.indent) +
-          (mark ? paint(mark, failed ? tones.error : tones.muted, { mono }) : "") +
-          (arm ? paint(arm, tones.muted, { mono }) : "") +
-          row.spans.map((span) => paint(plain(span.text), tones[span.tone], { mono })).join("")
+          (arm ? paint(arm, colors.muted, { mono }) : "") +
+          row.spans.map((span) => paint(plain(span.text), colors[span.tone], { mono })).join("")
         )
       })
     const color = entryLook(commit, theme.entry).fg
@@ -284,7 +278,16 @@ export function transcriptText(items: Item[], theme: MiniTheme, mono: boolean, w
         ]
       return [muted("# Questions"), ...snapshot.items.flatMap((entry) => [muted(entry.question), plain(entry.answer)])]
     }
-    const lines = body.content.replace(/\n+$/, "").split("\n")
+    // The label's emphasis is Mini's own, not something the model wrote.
+    const said = commit.kind === "reasoning" ? body.content.replace("_Thinking:_", "Thinking:") : body.content
+    const lines = said.replace(/\n+$/, "").split("\n")
+    if (commit.kind === "error")
+      return lines.map((line, index) =>
+        index === 0
+          ? paint(ERROR, theme.entry.error.body, { mono, bold: true }) +
+            paint(line.slice(ERROR.length), theme.block.text, { mono, bold: true })
+          : paint(line, theme.block.text, { mono }),
+      )
     if (commit.kind !== "user") return lines.map((line) => paint(plain(line), color, { mono }))
     const bar = paint(mono ? "| " : "┃ ", theme.footer.categorical[0], { mono })
     return lines.map(
@@ -312,7 +315,7 @@ type Mode = { follow: true } | { follow: false; anchor: number; y: number }
 /**
  * Draws the transcript. It is as tall as its entries until it fills the screen, so the prompt sits right below them.
  * `tail` goes after the last entry: the reply that is held back and the calls that are running. `keys` says whether the
- * scroll keys belong to it now. A drag that selects text copies it.
+ * scroll keys belong to it now.
  */
 export function TranscriptView(props: {
   transcript: Transcript
@@ -325,7 +328,6 @@ export function TranscriptView(props: {
   busy: Accessor<boolean>
   tail: () => JSX.Element
   keys: Accessor<boolean>
-  onSelect: () => void
   // An entry to bring to the top of the screen, each time it is set.
   reveal?: Accessor<number | undefined>
   /** The entries that are open, by `openKey`. */
@@ -333,6 +335,8 @@ export function TranscriptView(props: {
   onOpen: (key: string) => void
   // Gives the function that opens or closes an entry, or what `tail` draws, and keeps its first row where it is.
   bindToggle?: (toggle: (key: string) => void) => void
+  // Gives the function that goes to the end and follows it.
+  bindEnd?: (end: () => void) => void
   /** The mouse is Mini's, so a click opens what holds more. */
   mouse: boolean
   // The key that opens the last entry that holds more.
@@ -344,9 +348,12 @@ export function TranscriptView(props: {
   // The rows it keeps while a turn runs.
   const [kept, setKept] = createSignal(0)
   const [mode, setMode] = createSignal<Mode>({ follow: true })
+  // A reply or a thought only grows, so it starts right below what is there and not above rows that a command's output
+  // left empty.
+  const writing = createMemo(() => props.transcript.items().at(-1)?.streaming() === true)
   createEffect(() => {
     const empty = props.transcript.items().length === 0
-    if (!props.busy() || empty) setKept(0)
+    if (!props.busy() || writing() || empty) setKept(0)
     // Another chat starts at its own end, also when this one was scrolled.
     if (empty) setMode({ follow: true })
   })
@@ -421,8 +428,9 @@ export function TranscriptView(props: {
       at += 1
       y += own
     }
-    // Rows not laid out yet have no height to scroll by: one frame moves at most to the edge of what is.
-    y = Math.max(-rows, Math.min(rows * 2, y))
+    // Rows not laid out yet have no height to scroll by: one frame moves at most to the edge of what is. An entry taller
+    // than the screen is laid out whole, so it scrolls all the way through.
+    y = Math.max(-Math.max(rows, height(items[at]?.id ?? -1) ?? 0), Math.min(rows * 2, y))
     // Back at the end: follow it again.
     if (y + sum(items.slice(at)) + tailHeight <= rows) return setMode({ follow: true })
     setMode({ follow: false, anchor: (items[0]?.id ?? 0) + at, y })
@@ -439,6 +447,8 @@ export function TranscriptView(props: {
     props.onOpen(key)
   }
   props.bindToggle?.(toggle)
+  const end = () => setMode({ follow: true })
+  props.bindEnd?.(end)
 
   // Fewer rows may put it past the first entry or back at the end.
   createEffect(
@@ -486,7 +496,7 @@ export function TranscriptView(props: {
       { id: "session.line.up", title: "Scroll up a line", group: "Session", run: () => scroll(1) },
       { id: "session.line.down", title: "Scroll down a line", group: "Session", run: () => scroll(-1) },
       { id: "session.first", title: "Go to the start", group: "Session", run: top },
-      { id: "session.last", title: "Go to the end", group: "Session", run: () => setMode({ follow: true }) },
+      { id: "session.last", title: "Go to the end", group: "Session", run: end },
     ],
   }))
 
@@ -564,9 +574,6 @@ export function TranscriptView(props: {
         if (direction === "up") scroll(WHEEL_ROWS)
         if (direction === "down") scroll(-WHEEL_ROWS)
       }}
-      onMouseUp={(event: MouseEvent) => {
-        if (event.button === MouseButton.LEFT && event.isDragging) props.onSelect()
-      }}
     >
       {/* Following, the chat is as tall as its entries, and what does not fit is cut at the top. Scrolled, the entries
           above the anchor hang from its row, and the ones below it start there. */}
@@ -597,12 +604,41 @@ export function TranscriptView(props: {
           <For each={view().below}>{entry}</For>
           <Show when={view().end}>{tail()}</Show>
         </box>
-        <box position="absolute" right={0} bottom={0} paddingLeft={1} backgroundColor={props.theme().background}>
-          <text fg={props.theme().block.muted} wrapMode="none">
-            {props.mono ? "v more below" : "↓ more below"}
-          </text>
-        </box>
+        <Below theme={props.theme} mono={props.mono} onClick={props.mouse ? end : undefined} />
       </Show>
+    </box>
+  )
+}
+
+/** The corner that says there is new content below. A click goes there. */
+function Below(props: { theme: Accessor<MiniTheme>; mono: boolean; onClick?: () => void }) {
+  const [lit, setLit] = createSignal(false)
+  // As in `ActivityView`: letting go of the same character is a click, and a drag that ends here is not.
+  let pressed: { x: number; y: number } | undefined
+  const color = () => (lit() ? props.theme().block.text : props.theme().block.muted)
+  return (
+    <box
+      position="absolute"
+      left={0}
+      bottom={0}
+      width="100%"
+      height={1}
+      flexDirection="row"
+      justifyContent="flex-end"
+      backgroundColor={props.theme().background}
+      onMouseOver={() => setLit(!!props.onClick)}
+      onMouseOut={() => setLit(false)}
+      onMouseDown={(event: MouseEvent) => {
+        pressed = event.button === MouseButton.LEFT ? { x: event.x, y: event.y } : undefined
+      }}
+      onMouseUp={(event: MouseEvent) => {
+        if (pressed?.x === event.x && pressed.y === event.y) props.onClick?.()
+        pressed = undefined
+      }}
+    >
+      <text fg={color()} wrapMode="none">
+        {`${props.mono ? "v" : "↓"} new below`}
+      </text>
     </box>
   )
 }

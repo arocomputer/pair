@@ -2,12 +2,11 @@
 // Draw an activity's rows: above the prompt while it goes on, and in the chat once it is over.
 import { MouseButton, type ColorInput, type MouseEvent } from "@opentui/core"
 import { Index, Show, createSignal } from "solid-js"
-import { Pulse } from "../component/pulse"
 import { monoText } from "../chat/mono"
 import type { Row, Span } from "../chat/activity"
 import type { MiniTheme } from "../chat/theme"
 
-/** The line that ties a command's rows to its group, by `Row.arm`. */
+/** The line that ties a command's rows to the words of its group, by `Row.arm`. */
 export const ARMS = { last: "└ ", next: "├ ", pass: "│ " }
 export const MONO_ARMS = { last: "+ ", next: "+ ", pass: "| " }
 
@@ -38,9 +37,6 @@ export function ActivityView(props: {
   rows: Row[]
   theme: MiniTheme
   mono?: boolean
-  // The colour of the agent, for the mark of a thought.
-  color?: ColorInput
-  still?: boolean
   open?: boolean
   onToggle?: () => void
 }) {
@@ -64,29 +60,6 @@ export function ActivityView(props: {
       onMouseUp: on ? click : undefined,
     }
   }
-  const mark = (row: Row) => {
-    if (row.mark === "thinking")
-      return (
-        <Pulse
-          mark={props.mono ? "*" : "▪"}
-          color={props.color ?? props.theme.footer.categorical[0]!}
-          still={props.still === true}
-        />
-      )
-    const dot = props.mono ? (row.mark === "failed" ? "!" : "*") : "●"
-    if (row.mark === "waiting")
-      return (
-        <text flexShrink={0} fg={props.theme.block.muted}>
-          {props.mono ? "o" : "○"}
-        </text>
-      )
-    if (row.mark === "running") return <Pulse mark={dot} color={props.theme.block.text} still={props.still === true} />
-    return (
-      <text flexShrink={0} fg={row.mark === "failed" ? props.theme.entry.error.body : props.theme.block.muted}>
-        {dot}
-      </text>
-    )
-  }
   return (
     <box width="100%" flexDirection="column">
       <Index each={props.rows}>
@@ -98,11 +71,6 @@ export function ActivityView(props: {
             flexDirection="row"
             paddingLeft={row().indent}
           >
-            <Show when={row().mark}>
-              <box width={2} flexShrink={0}>
-                {mark(row())}
-              </box>
-            </Show>
             <text flexShrink={1} wrapMode={row().wrap ? "word" : "none"} {...mouse(index)}>
               <Show when={row().arm}>
                 {(arm) => <span style={{ fg: props.theme.block.muted }}>{(props.mono ? MONO_ARMS : ARMS)[arm()]}</span>}

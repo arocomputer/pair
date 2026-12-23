@@ -157,6 +157,22 @@ test("ctrl+l paints every cell again", async () => {
   }
 })
 
+test("a failed terminal suspend leaves Mini running", async () => {
+  const app = await setup()
+  try {
+    const suspend = spyOn(app.renderer, "suspend").mockRejectedValueOnce(new Error("terminal is busy"))
+    await app.settle()
+    app.mockInput.pressKey("z", { ctrl: true })
+    await Bun.sleep(0)
+    expect(suspend).toHaveBeenCalled()
+    await app.settle()
+    expect(app.footer.isClosed).toBe(false)
+    expect(app.captureCharFrame()).toContain("ctrl+p menu")
+  } finally {
+    app.cleanup()
+  }
+})
+
 test("command palette can clear the screen", async () => {
   const app = await setup()
   try {

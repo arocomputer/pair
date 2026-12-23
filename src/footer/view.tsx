@@ -5,7 +5,7 @@
 // All state comes from `footer.ts` as signals.
 import { useRenderer } from "@opentui/solid"
 import { useTerminalDimensions } from "../base/dimensions"
-import { TextBuffer, TextBufferView } from "@opentui/core"
+import { MouseButton, TextBuffer, TextBufferView, type MouseEvent } from "@opentui/core"
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
 import { Spinner } from "../component/spinner"
 import { WORK_SPINNERS, SEED_LAUNCH, SEED_MONO } from "../ui/motion"
@@ -40,7 +40,9 @@ import type { Update } from "../chat/update"
 import { createFormState, type FormState } from "../chat/form"
 import { statusline } from "./width"
 import { Keymap } from "../context/keymap"
-import type { ClipboardService } from "../context/clipboard"
+import type { ClipboardSelections, ClipboardService } from "../context/clipboard"
+import { clickedLink, copySelection, releaseSelection, selectionKey } from "./selection"
+import { copyMode } from "../config/settings"
 import { modelInfo } from "../chat/variant"
 import { monoShortcut } from "../chat/mono"
 import type { PreferredModel } from "../base/preference"
@@ -129,7 +131,10 @@ type FooterLayoutProps = {
   // The rows below the transcript.
   rows: () => number
   // A drag selected text in the transcript.
-  onSelect: () => void
+  /** Copies text that was selected with the mouse. */
+  onCopyText: (text: string, selections: ClipboardSelections) => void
+  /** Says something in the status line for a moment. */
+  onNotice: (text: string) => void
   theme: () => MiniTheme
   miniConfig: MiniConfig
   mono: boolean
@@ -488,7 +493,11 @@ export function FooterLayout(props: FooterLayoutProps) {
     queuedPrompts: queue,
     onQueuedPromptSteer: (inboxID) => queuedPromptAction("steer", inboxID),
     onSubmit: props.onSubmit,
-    onSending: props.onSending,
+    onSending: () => {
+      // As in OpenCode: the message and its answer would be out of sight in a chat that is scrolled up.
+      if (props.miniConfig.session?.submit_scroll !== "keep") toEnd?.()
+      props.onSending?.()
+    },
     onCycle: props.onCycle,
     onInterrupt: props.onInterrupt,
     onEditorOpen: props.onEditorOpen,
@@ -634,6 +643,7 @@ export function FooterLayout(props: FooterLayoutProps) {
     setOpened((list) => (list.has(key) ? new Set([...list].filter((item) => item !== key)) : new Set([...list, key])))
   }
   let toggle: (key: string) => void = open
+  let toEnd: (() => void) | undefined
   const activity = createMemo<Activity | undefined>(() => {
     if (busy()) return props.activity?.()
     const waits = props.waits?.() ?? []
@@ -734,6 +744,38 @@ export function FooterLayout(props: FooterLayoutProps) {
       .catch(() => {})
   }
 
+  // As OpenCode does it: the shell gets the terminal back until `fg`.
+  const suspend = async () => {
+    if (renderer.isDestroyed || renderer.currentControlState === "explicit_suspended") return
+    try {
+      await renderer.suspend()
+    } catch {
+      return
+    }
+    const resume = () => {
+      clearTimeout(timer)
+      process.off("SIGCONT", resume)
+      if (!renderer.isDestroyed) void renderer.resume().catch(() => {})
+    }
+    process.once("SIGCONT", resume)
+    // Without a shell to come back to, the system ignores the stop, and nothing would tell Mini to go on.
+    const timer = setTimeout(resume, 500)
+    try {
+      process.kill(0, "SIGTSTP")
+    } catch {
+      resume()
+    }
+  }
+
+  const copies = () => copyMode(props.miniConfig)
+  const openLink = (url: string) =>
+    import("../base/open").then((open) => open.openLink(url)).catch(() => props.onNotice("could not open the link"))
+  // Before every other key, or escape and ctrl+c would stop the agent or clear the draft.
+  const keys = Keymap.use()
+  onCleanup(
+    keys.intercept("key", ({ event }) => selectionKey(renderer, props.onCopyText, event, copies()), { priority: 101 }),
+  )
+
   Keymap.createLayer(() => ({
     commands: [
       {
@@ -743,6 +785,11 @@ export function FooterLayout(props: FooterLayoutProps) {
         run: clearScreen,
       },
     ],
+  }))
+
+  Keymap.createLayer(() => ({
+    mode: "global",
+    commands: [{ id: "terminal.suspend", title: "Suspend Mini", group: "System", run: () => void suspend() }],
   }))
 
   Keymap.createLayer(() => ({
@@ -961,8 +1008,6 @@ export function FooterLayout(props: FooterLayoutProps) {
       open={activityOpen()}
       onToggle={mouse() && activity() && opens(activity()!) ? () => toggle(activity()!.id) : undefined}
       mono={props.mono}
-      color={currentColor}
-      still={props.mono || props.miniConfig.animations === false}
     />
   )
   const tail = () => (
@@ -1042,6 +1087,15 @@ export function FooterLayout(props: FooterLayoutProps) {
       height="100%"
       flexDirection="column"
       justifyContent={props.fullscreen ? "flex-start" : "flex-end"}
+      onMouseDown={(event: MouseEvent) => {
+        if (event.button === MouseButton.RIGHT && copies() === "manual") copySelection(renderer, props.onCopyText)
+      }}
+      onMouseUp={(event: MouseEvent) => {
+        if (event.button !== MouseButton.LEFT) return
+        const link = clickedLink(renderer, event)
+        if (link) return void openLink(link)
+        if (event.isDragging) releaseSelection(renderer, props.onCopyText, copies())
+      }}
     >
       <Show when={props.fullscreen} fallback={printedTail()}>
         <TranscriptView
@@ -1052,11 +1106,11 @@ export function FooterLayout(props: FooterLayoutProps) {
           footer={props.rows}
           busy={busy}
           keys={() => active().type === "prompt" && !menu() && !panel() && !composer.visible()}
-          onSelect={props.onSelect}
           reveal={found}
           opened={opened}
           onOpen={open}
           bindToggle={(fn) => (toggle = fn)}
+          bindEnd={(fn) => (toEnd = fn)}
           mouse={mouse()}
           expand={expandKey()}
           tail={tail}
@@ -1138,7 +1192,6 @@ export function FooterLayout(props: FooterLayoutProps) {
                           <Match when={active().type === "prompt" && route().type === "composer"}>
                             <PromptBody
                               theme={theme}
-                              cursorStyle={props.miniConfig.cursor}
                               background={() => runTheme().background}
                               rail={() => (shell() ? theme().formfieldFocusedText : currentColor())}
                               mono={props.mono}

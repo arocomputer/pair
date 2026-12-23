@@ -3,7 +3,7 @@ import path from "node:path"
 import { RGBA, type CliRenderer, type TerminalColors } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
 import { resolveThemeDocument, selectTheme, type ResolvedTheme } from "@opencode/theme/tui"
-import { THEME_MONO, THEME_DARK, THEME_LIGHT, resolveTheme, type MiniTheme } from "../../src/chat/theme"
+import { THEME_MONO, resolveTheme, type MiniTheme } from "../../src/chat/theme"
 import { DEFAULT_THEMES, defaultTheme, parseTheme } from "../../src/theme/themes"
 import { generateSystem } from "../../src/theme/system"
 import { tmpdir } from "../fixture/folder"
@@ -159,20 +159,14 @@ test.each(["light", "dark"] as const)("uses shared %s defaults and named built-i
         expected.categorical.map((scale) => scale[400].toInts()),
       )
       expect(theme.block.syntax?.getAllStyles().size).toBeGreaterThan(0)
-      for (const color of [
-        theme.entry.user.body,
-        theme.entry.assistant.body,
-        theme.block.text,
-        ...Object.values(theme.splash),
-      ]) {
-        expect(rgba(color).intent).toBe("indexed")
-        expect(rgba(color).slot).toBeLessThan(256)
-      }
-      expect(rgba(theme.footer.text).intent).toBe("rgb")
-      for (const style of theme.block.syntax!.getAllStyles().values()) {
-        if (style.fg && style.fg.a !== 0) expect(style.fg.intent).toBe("indexed")
-        if (style.bg && style.bg.a !== 0) expect(style.bg.intent).toBe("indexed")
-      }
+      // Code and diffs are in the theme's exact colours, as in OpenCode, and not the nearest of the terminal's 256.
+      const ints = (color: unknown) => rgba(color).toInts()
+      expect(ints(theme.block.syntax!.getStyle("string")!.fg)).toEqual(expected.syntax.string.toInts())
+      expect(ints(theme.block.syntax!.getStyle("keyword")!.fg)).toEqual(expected.syntax.keyword.toInts())
+      expect(ints(theme.block.diffAddedBg)).toEqual(expected.diff.background.added.toInts())
+      expect(ints(theme.block.diffRemovedBg)).toEqual(expected.diff.background.removed.toInts())
+      expect(ints(theme.block.diffContextBg)).toEqual(expected.diff.background.context.toInts())
+      expect(ints(theme.block.diffAddedLineNumberBg)).toEqual(expected.diff.lineNumber.background.added.toInts())
     } finally {
       theme.block.syntax?.destroy()
     }
@@ -192,8 +186,6 @@ test.each(["light", "dark"] as const)("shares the %s system scheme while retaini
     expect(rgba(theme.entry.assistant.body).intent).toBe("default")
     expect(theme.block.syntax?.getStyle("default")?.fg?.intent).toBe("default")
     expect(rgba(theme.footer.surface).intent).toBe("rgb")
-    expect(rgba(theme.entry.reasoning.body).intent).toBe("indexed")
-    Object.values(theme.splash).forEach((color) => expect(rgba(color).intent).toBe("indexed"))
   } finally {
     theme.block.syntax?.destroy()
   }
@@ -308,8 +300,13 @@ test.each(["light", "dark"] as const)("handles unavailable palettes in %s mode",
     { colors: { ...emptyColors, defaultForeground: terminalColors({}, mode).defaultForeground } },
   ]) {
     const fallback = await resolveTheme(renderer(input), { name: "system", mode })
-    expect(fallback).toBe(mode === "light" ? THEME_LIGHT : THEME_DARK)
-    expectFooter(fallback, expected)
+    try {
+      expectFooter(fallback, expected)
+      // Code still has its colours, in tmux say.
+      expect(rgba(fallback.block.syntax!.getStyle("string")!.fg).toInts()).toEqual(expected.syntax.string.toInts())
+    } finally {
+      fallback.block.syntax?.destroy()
+    }
   }
   const theme = await resolveTheme(renderer({ fail: true }), { name: "opencode", mode })
   try {
@@ -387,7 +384,6 @@ test("retains a usable system palette after background-only and empty probes", a
     try {
       expectFooter(theme, expected)
       expect(rgba(theme.footer.text).intent).toBe("default")
-      expect(rgba(theme.entry.reasoning.body).intent).toBe("indexed")
       expect(rgba(theme.entry.reasoning.body).toInts()).toEqual(rgba(initial.entry.reasoning.body).toInts())
     } finally {
       theme.block.syntax?.destroy()
@@ -395,25 +391,40 @@ test("retains a usable system palette after background-only and empty probes", a
   }
 })
 
-test.each(["system", "opencode"])(
-  "retains and refreshes the %s scrollback palette across probe failures",
-  async (name) => {
-    const input = { fail: false, colors: terminalColors() }
-    const term = renderer(input)
-    const initial = await resolveTheme(term, { name })
-    input.fail = true
-    const retained = await resolveTheme(term, { name, mode: "light" })
-    input.fail = false
-    input.colors = terminalColors({ palette: Array.from({ length: 256 }, () => "#ff00ff") })
-    const refreshed = await resolveTheme(term, { name })
-    try {
-      expect(rgba(retained.footer.surface).toInts()).toEqual(rgba(initial.footer.surface).toInts())
-      expect(rgba(retained.entry.reasoning.body).toInts()).toEqual(rgba(initial.entry.reasoning.body).toInts())
-      expect(rgba(refreshed.entry.reasoning.body).toInts()).not.toEqual(rgba(initial.entry.reasoning.body).toInts())
-    } finally {
-      initial.block.syntax?.destroy()
-      retained.block.syntax?.destroy()
-      refreshed.block.syntax?.destroy()
-    }
-  },
-)
+test("selected text takes the terminal's own highlight, or the theme's, and always has a fill", async () => {
+  const highlight = async (colors: TerminalColors, name: string, mono = false) => {
+    const theme = await resolveTheme(renderer({ colors, themeMode: "dark" }), { name }, mono)
+    theme.block.syntax?.destroy()
+    return theme.highlight
+  }
+  const own = await highlight(terminalColors(), "opencode")
+  expect(own).toEqual({ bg: "#33467c", fg: "#c0caf5" })
+  for (const [name, mono] of [["opencode"], ["system"], ["system", true]] as const) {
+    const { bg, fg } = await highlight(
+      terminalColors({ highlightBackground: null, highlightForeground: null }),
+      name,
+      mono,
+    )
+    // The terminal's default as a background would draw nothing.
+    expect(rgba(bg).intent).toBe("rgb")
+    expect(rgba(bg).a).toBe(1)
+    expect(rgba(fg).toInts()).not.toEqual(rgba(bg).toInts())
+  }
+})
+
+test("keeps the system theme's colours when a probe fails, and takes new ones when the terminal has them", async () => {
+  const input = { fail: false, colors: terminalColors() }
+  const term = renderer(input)
+  const strings = async () => {
+    const theme = await resolveTheme(term, { name: "system" })
+    const color = theme.block.syntax!.getStyle("string")!.fg!.toInts()
+    theme.block.syntax!.destroy()
+    return color
+  }
+  const initial = await strings()
+  input.fail = true
+  expect(await strings()).toEqual(initial)
+  input.fail = false
+  input.colors = terminalColors({ palette: Array.from({ length: 256 }, () => "#ff00ff") })
+  expect(await strings()).toEqual([255, 0, 255, 255])
+})

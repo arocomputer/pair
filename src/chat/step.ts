@@ -300,7 +300,7 @@ export function toolBody(part: SessionMessageAssistantTool, directory?: string, 
   const tool = normalizeTool(part)
   if (tool.state.status === "streaming" || tool.state.status === "running") {
     const live = liveStep(tool, directory)
-    return steps([{ mark: "running", title: [live.verb, live.text].filter(Boolean).join(" "), detail: live.detail }])
+    return steps([{ kind: "running", title: [live.verb, live.text].filter(Boolean).join(" "), detail: live.detail }])
   }
   const state = tool.state
   const input = state.input
@@ -313,7 +313,7 @@ export function toolBody(part: SessionMessageAssistantTool, directory?: string, 
     const items = scriptSteps(scriptCalls(tool), directory, full)
     // Code that fails without a call failing, a syntax error say, still says why.
     const failed = state.status === "error" || metadata.error === true
-    if (failed && !items.some((item) => item.mark === "failed"))
+    if (failed && !items.some((item) => item.kind === "failed"))
       items.push(
         failure(title, state.status === "error" ? state.error.message : "failed", output, metadata, input, full),
       )
@@ -338,11 +338,11 @@ export function toolBody(part: SessionMessageAssistantTool, directory?: string, 
     const workdir = text(input.workdir) ? toolPath(text(input.workdir), { home: true, directory }) : ""
     const where = workdir && workdir !== "." ? `in ${workdir}` : ""
     if (metadata.status === "running")
-      return steps([{ mark: "note", title: command, detail: details(where, "running in the background") }])
+      return steps([{ kind: "note", title: command, detail: details(where, "running in the background") }])
     const exit = failedExit(tool)
     return steps([
       {
-        mark: exit !== undefined ? "failed" : metadata.exit === 0 ? "passed" : "done",
+        kind: exit !== undefined ? "failed" : "done",
         title: command,
         wrap: full,
         detail: details(where, exit, time),
@@ -354,15 +354,13 @@ export function toolBody(part: SessionMessageAssistantTool, directory?: string, 
     const content = text(input.content)
     const rows = content ? content.replace(/\n$/, "").split("\n") : []
     const file = text(input.path)
-    // Only OpenCode knows whether the file was there before, and it does not say so for a write inside `execute`.
-    // Without its word the rows are not shown as added: opened in full, they have no sign.
+    // OpenCode draws a written file as plain code. Only it knows whether the file was there before, and it does not say so
+    // for a write inside `execute`.
     const created = output.startsWith("Created")
-    const patch = created
-      ? `--- /dev/null\n+++ ${file}\n@@ -0,0 +1,${rows.length} @@\n${rows.map((row) => `+${row}\n`).join("")}`
-      : `--- ${file}\n+++ ${file}\n@@ -1,${rows.length} +1,${rows.length} @@\n${rows.map((row) => ` ${row}\n`).join("")}`
+    const patch = `--- ${file}\n+++ ${file}\n@@ -1,${rows.length} +1,${rows.length} @@\n${rows.map((row) => ` ${row}\n`).join("")}`
     return steps([
       {
-        mark: created ? "created" : "changed",
+        kind: created ? "created" : "changed",
         title,
         ...(created && rows.length > 0
           ? { added: rows.length }
@@ -375,7 +373,7 @@ export function toolBody(part: SessionMessageAssistantTool, directory?: string, 
   }
   if (tool.name === "edit" || tool.name === "patch") {
     const files: Changed[] = patchFiles(metadata)
-    if (files.length === 0) return steps([{ mark: "changed", title, detail: time }])
+    if (files.length === 0) return steps([{ kind: "changed", title, detail: time }])
     return steps(
       files.map((file, index) => {
         const patch = file.patch ?? (files.length === 1 ? text(metadata.diff) : "")
@@ -384,7 +382,7 @@ export function toolBody(part: SessionMessageAssistantTool, directory?: string, 
         const tight = !full && (metadata.tight === true || index >= ROOMY_FILES)
         const name = toolPath(file.file, { directory })
         return {
-          mark: file.status === "added" ? "created" : file.status === "deleted" ? "deleted" : "changed",
+          kind: file.status === "added" ? "created" : file.status === "deleted" ? "deleted" : "changed",
           title: file.status === "moved" ? `${toolPath(file.from, { directory })} → ${name}` : name,
           added: lines.added,
           removed: lines.removed || (file.status === "deleted" ? file.deletions : lines.removed),
@@ -404,17 +402,17 @@ export function toolBody(part: SessionMessageAssistantTool, directory?: string, 
   if (tool.name === "todowrite") return { type: "structured", snapshot: todoSnapshot(input) }
   if (tool.name === "question") return { type: "structured", snapshot: questionSnapshot(input, metadata) }
   if (tool.name === "subagent") {
-    if (metadata.status === "running") return steps([{ mark: "note", title, detail: "running in the background" }])
-    return steps([{ mark: "done", title, detail: time, output: full ? subagentResult(output) : undefined }])
+    if (metadata.status === "running") return steps([{ kind: "note", title, detail: "running in the background" }])
+    return steps([{ kind: "done", title, detail: time, output: full ? subagentResult(output) : undefined }])
   }
-  if (LOOKS.has(tool.name) || tool.name === "webfetch" || tool.name === "skill") return steps([{ mark: "note", title }])
+  if (LOOKS.has(tool.name) || tool.name === "webfetch" || tool.name === "skill") return steps([{ kind: "note", title }])
   if (tool.name === "websearch")
-    return steps([{ mark: "note", title, detail: webSearchProviderName(metadata.provider) || undefined }])
+    return steps([{ kind: "note", title, detail: webSearchProviderName(metadata.provider) || undefined }])
   // A script that goes on without its call.
   if (tool.name === "execute" && metadata.jobID)
-    return steps([{ mark: "note", title, detail: "running in the background" }])
+    return steps([{ kind: "note", title, detail: "running in the background" }])
   return steps([
-    { mark: "done", title, detail: time, output: full ? trimRows(output) || metadataText(metadata) : undefined },
+    { kind: "done", title, detail: time, output: full ? trimRows(output) || metadataText(metadata) : undefined },
   ])
 }
 
@@ -426,20 +424,19 @@ export function toolEntryBody(commit: StreamCommit, full: boolean, quiet = false
   if (commit.shell) {
     if (commit.phase === "start") return { type: "text", content: `$ ${commit.shell.command}` }
     if (commit.phase === "final")
-      return steps([{ mark: "failed", title: commit.toolError ?? commit.text, detail: undefined }])
+      return steps([{ kind: "failed", title: commit.toolError ?? commit.text, detail: undefined }])
     const output = trimRows(plainRows(commit.text))
     return output ? { type: "text", content: `\n${output}` } : { type: "none" }
   }
   if (commit.activity) {
     const activity = quiet ? withoutTools(commit.activity) : commit.activity
-    if (!activity.thought && activity.looks.length + activity.commands.length === 0 && !activity.waits)
-      return { type: "none" }
+    if (activity.looks.length + activity.commands.length === 0 && !activity.waits) return { type: "none" }
     return { type: "activity", activity, open: full }
   }
   if (commit.edited) {
     if (quiet) return { type: "none" }
     const { files, added, removed } = commit.edited
-    return steps([{ mark: "note", title: `Edited ${count(files, "file")}`, added, removed }])
+    return steps([{ kind: "note", title: `Edited ${count(files, "file")}`, added, removed }])
   }
   if (!commit.part || (quiet && !stepMatters(commit.part))) return { type: "none" }
   const body = toolBody(commit.part, commit.directory, full)
@@ -462,7 +459,7 @@ function scriptSteps(calls: SessionMessageAssistantTool[], directory: string | u
   const rows: Step[] = []
   const looks: SessionMessageAssistantTool[] = []
   const settle = () => {
-    if (looks.length > 0) rows.push({ mark: "note", title: exploredTitle(looks.splice(0), directory) })
+    if (looks.length > 0) rows.push({ kind: "note", title: exploredTitle(looks.splice(0), directory) })
   }
   for (const call of calls) {
     if (!full && looksAround(call) && call.state.status !== "error") {
@@ -476,7 +473,7 @@ function scriptSteps(calls: SessionMessageAssistantTool[], directory: string | u
   return rows
 }
 
-/** A call's rows, as its own result would read. A square claims nothing, so a command with no exit needs no care. */
+/** A call's rows, as its own result would read. */
 function callSteps(call: SessionMessageAssistantTool, directory: string | undefined, full: boolean): Step[] {
   const body = toolBody(call, directory, full)
   return body.type === "structured" && body.snapshot.kind === "steps" ? body.snapshot.items : []
@@ -491,7 +488,7 @@ function failure(title: string, message: string, output: string, metadata: Input
   const stopped = metadata.interrupted === true || /^(?:Tool execution )?(?:aborted|interrupted)/i.test(message)
   if (stopped) {
     const partial = notice && message.endsWith(notice) ? message.slice(0, -notice.length) : output
-    return { mark: "failed", title, detail: "stopped", output: full ? trimRows(stripAnsi(partial)) : undefined }
+    return { kind: "failed", title, detail: "stopped", output: full ? trimRows(stripAnsi(partial)) : undefined }
   }
   // The title already names the file.
   const path = text(input.path)
@@ -504,8 +501,8 @@ function failure(title: string, message: string, output: string, metadata: Input
   )
   const body = trimRows(output)
   // A long message gets rows of its own, where it can wrap.
-  if (clean.includes("\n") || clean.length > 60) return { mark: "failed", title, output: full ? clean : tail(clean) }
-  return { mark: "failed", title, detail: clean || "failed", output: full ? body : tail(body) }
+  if (clean.includes("\n") || clean.length > 60) return { kind: "failed", title, output: full ? clean : tail(clean) }
+  return { kind: "failed", title, detail: clean || "failed", output: full ? body : tail(body) }
 }
 
 /** Why a finished command failed, or nothing when it did not. */

@@ -492,7 +492,8 @@ describe("V2 mini transport", () => {
       sessionID: "ses_1",
       thinking: () => false,
       footer: ui.api,
-      contextLimit: (model) => (model.providerID === "test" && model.modelID === "model" ? 160_000 : undefined),
+      provider: (id) =>
+        id === "test" ? { id, name: "Test", models: { model: { limit: { context: 160_000 } } } } : undefined,
     })
 
     events.push({
@@ -1306,7 +1307,7 @@ describe("V2 mini transport", () => {
     while (pending()?.length !== 0) await Bun.sleep(0)
     expect(ui.commits.filter((item) => item.messageID === "msg_queued")).toHaveLength(3)
     expect(ui.commits.filter((commit) => !commit.image)).toEqual([
-      expect.objectContaining({ kind: "system", partID: "skill:effect", text: '▪ Skill "Effect"' }),
+      expect.objectContaining({ kind: "system", partID: "skill:effect", text: 'Skill "Effect"' }),
       expect.objectContaining({ kind: "user", text: "follow up" }),
     ])
     expect(ui.commits.filter((commit) => commit.image)).toEqual([
@@ -1389,12 +1390,12 @@ describe("V2 mini transport", () => {
 
     await turn
     expect(ui.commits).toContainEqual(
-      expect.objectContaining({ kind: "error", messageID: "msg_prompt", text: "instructions unavailable" }),
+      expect.objectContaining({ kind: "error", messageID: "msg_failed", text: "instructions unavailable" }),
     )
     await transport.close()
   })
 
-  test("attributes an execution-only failure to the latest promoted prompt", async () => {
+  test("shows an execution-only failure once, below the latest promoted prompt", async () => {
     const events = feed()
     events.push(connected())
     const idle = defer()
@@ -1458,9 +1459,7 @@ describe("V2 mini transport", () => {
     idle.resolve()
 
     await turn
-    expect(ui.commits).toContainEqual(
-      expect.objectContaining({ kind: "error", messageID: "msg_queued", text: "model unavailable" }),
-    )
+    expect(ui.commits.map((commit) => commit.text)).toEqual(["hello", "follow up", "model unavailable"])
     await transport.close()
   })
 
@@ -2172,8 +2171,56 @@ describe("V2 mini transport", () => {
     })
     await Bun.sleep(0)
 
-    expect(ui.commits.filter((commit) => commit.kind === "error" && commit.text === "provider failed")).toHaveLength(1)
+    expect(
+      ui.commits.filter((commit) => commit.kind === "error" && commit.text.includes("provider failed")),
+    ).toHaveLength(1)
     await transport.close()
+  })
+
+  test("shows why a turn failed before its first step, once, live and when the chat opens again", async () => {
+    const error = { type: "provider.no-route", message: "Model unavailable: demo/gone" }
+    const failed = {
+      id: "evt_failed",
+      created: 2,
+      type: "session.execution.failed",
+      durable: durable("ses_1", 1),
+      data: { sessionID: "ses_1", error },
+    } as const
+    const idle = { id: "msg_failed", type: "idle", outcome: "failed", error, time: { created: 2 } } as const
+    // What the server stores when it was a step that failed: the error on its message, and again on the turn's end.
+    const step: SessionMessages[number] = {
+      id: "msg_reply",
+      type: "assistant",
+      agent: "build",
+      model: { providerID: "test", id: "model" },
+      content: [],
+      error,
+      time: { created: 1, completed: 2 },
+    }
+    // `messages` are newest first, as the server lists them.
+    const errors = async (messages: SessionMessages, live: boolean) => {
+      const events = feed()
+      events.push(connected())
+      const ui = footer()
+      const transport = await createTransport({
+        sdk: sdk({ streams: [events], messages: { ses_1: messages } }),
+        sessionID: "ses_1",
+        thinking: () => false,
+        replay: true,
+        footer: ui.api,
+      })
+      if (live) events.push(failed)
+      await Bun.sleep(5)
+      await transport.close()
+      return ui.commits.filter((commit) => commit.kind === "error").map((commit) => commit.text.split("\n")[0])
+    }
+    const shown = ["This model can't be used"]
+    expect(await errors([], true)).toEqual(shown)
+    expect(await errors([idle], false)).toEqual(shown)
+    expect(await errors([idle], true)).toEqual(shown)
+    expect(await errors([idle, step], false)).toEqual(shown)
+    // The event can arrive after Mini has read the stored messages.
+    expect(await errors([idle, step], true)).toEqual(shown)
   })
 
   test("scopes text and reasoning ordinals by assistant message", async () => {
@@ -2219,10 +2266,10 @@ describe("V2 mini transport", () => {
       footer: ui.api,
     })
 
-    expect(ui.commits.map((item) => item.activity?.thought?.text ?? item.text)).toEqual([
-      "first thought",
+    expect(ui.commits.map((item) => item.text)).toEqual([
+      "Thinking: first thought",
       "first answer",
-      "second thought",
+      "Thinking: second thought",
       "second answer",
     ])
     await transport.close()
@@ -2253,7 +2300,7 @@ describe("V2 mini transport", () => {
     })
     await Bun.sleep(0)
     await transport.close()
-    expect(ui.commits.at(-1)?.activity?.thought?.text).toBe("considering")
+    expect(ui.commits.at(-1)?.text).toBe("Thinking: considering")
   })
 
   test("tracks repeated root call IDs independently across assistant messages", async () => {
@@ -2450,11 +2497,12 @@ describe("V2 mini transport", () => {
     toolEvents(events, "three", "read", { path: "c.ts" })
     toolEvents(events, "run", "shell", { command: "ls" })
     await Bun.sleep(0)
+    await transport.close()
 
     // A read that failed stands apart, without ending the row.
     const seen = ui.commits.map((item) => item.activity?.looks.map((part) => part.id) ?? item.part?.id)
     expect(seen).toEqual(["bad", ["one", "two", "three"]])
-    await transport.close()
+    expect(ui.commits.at(-1)?.activity?.commands).toHaveLength(1)
   })
 
   test("a thought that OpenCode ends only after the reply began prints once", async () => {
@@ -2481,7 +2529,7 @@ describe("V2 mini transport", () => {
     push("session.reasoning.ended", { text: "why" })
     await Bun.sleep(0)
     await transport.close()
-    expect(ui.commits.map((item) => item.activity?.thought?.text ?? item.text)).toEqual(["why", "Because."])
+    expect(ui.commits.map((item) => item.text)).toEqual(["Thinking: why", "Because."])
   })
 
   test("a thought that went by while thinking was hidden does not turn up once it is shown", async () => {
@@ -2522,7 +2570,7 @@ describe("V2 mini transport", () => {
     first.close()
     while (!ui.commits.some((item) => item.text === "Because.")) await Bun.sleep(5)
     await transport.close()
-    expect(ui.commits.flatMap((item) => item.activity?.thought ?? [])).toEqual([])
+    expect(ui.commits.some((item) => item.kind === "reasoning")).toBe(false)
   })
 
   test("a read before a separate edit of the same file stays", async () => {
@@ -2604,9 +2652,8 @@ describe("V2 mini transport", () => {
     events.push({
       id: "evt_thought",
       created: 4,
-      type: "session.reasoning.started",
-      durable: durable("ses_1"),
-      data: { sessionID: "ses_1", assistantMessageID: "msg_tools", ordinal: 0 },
+      type: "session.reasoning.delta",
+      data: { sessionID: "ses_1", assistantMessageID: "msg_tools", ordinal: 0, delta: "why" },
     })
     while (ui.commits.length === 0) await Bun.sleep(0)
     expect(shown()?.activity).toBeUndefined()
@@ -2848,7 +2895,6 @@ describe("V2 mini transport", () => {
         data: { sessionID: "ses_1", assistantMessageID: "msg_tools", ...extra },
       } as StreamEvent)
     toolEvents(events, "test", "shell", { command: "bun test" }, "running")
-    push("session.reasoning.started", 4000, { ordinal: 0 })
     push("session.reasoning.delta", 5000, { ordinal: 0, delta: "why" })
     push("session.reasoning.ended", 9000, { ordinal: 0, text: "why" })
     push("session.tool.failed", 9500, {
@@ -2860,11 +2906,41 @@ describe("V2 mini transport", () => {
     await Bun.sleep(0)
     await transport.close()
 
-    expect(ui.commits.map((item) => item.activity)).toMatchObject([
-      { thought: { text: "why", started: 4000, ended: 9000 }, commands: [] },
-      { commands: [{ command: "bun test", status: "failed", output: "2 fail" }] },
+    expect(ui.commits).toMatchObject([
+      { kind: "reasoning", text: "Thinking: why" },
+      { activity: { commands: [{ command: "bun test", status: "failed", output: "2 fail" }] } },
     ])
   })
+
+  test("reads and commands share a row until a thought comes between them", async () => {
+    const events = feed()
+    events.push(connected())
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: sdk({ streams: [events] }),
+      sessionID: "ses_1",
+      thinking: () => true,
+      footer: ui.api,
+    })
+    toolEvents(events, "read", "read", { path: "a.ts" })
+    toolEvents(events, "list", "shell", { command: "ls" })
+    events.push({
+      id: "evt_thought",
+      created: 4,
+      type: "session.reasoning.ended",
+      durable: durable("ses_1"),
+      data: { sessionID: "ses_1", assistantMessageID: "msg_tools", ordinal: 0, text: "why" },
+    })
+    toolEvents(events, "test", "shell", { command: "bun test" })
+    await Bun.sleep(0)
+    await transport.close()
+    expect(
+      ui.commits.map(({ text, activity }) =>
+        activity ? [...activity.looks.map((look) => look.id), ...activity.commands.map((run) => run.command)] : text,
+      ),
+    ).toEqual([["read", "ls"], "Thinking: why", ["bun test"]])
+  })
+
   test("a script's commands and changes print as if the model made each call, with how its processes ended", async () => {
     const events = feed()
     events.push(connected())
@@ -3940,7 +4016,7 @@ describe("V2 mini transport", () => {
     await Bun.sleep(0)
     await Bun.sleep(0)
 
-    expect(ui.commits.filter((item) => item.text === '▪ Skill "tigerstyle"')).toHaveLength(1)
+    expect(ui.commits.filter((item) => item.text === 'Skill "tigerstyle"')).toHaveLength(1)
     await transport.close()
   })
 

@@ -179,6 +179,8 @@ async function renderFooter(
     clock?: Clock
     onStatus?: (status: string) => void
     onSettingChange?: (change: SettingChange) => void
+    onCopyText?: (text: string, selections: readonly string[]) => void
+    onInterrupt?: () => boolean
     queuedPrompts?: QueuedPrompt[]
     onQueuedPromptAction?: (action: QueuedPromptAction, inboxID: string) => Promise<void>
     outputs?: StreamCommit[]
@@ -229,7 +231,7 @@ async function renderFooter(
           onFormReply={(value) => input.onFormReply?.(value)}
           onFormCancel={() => {}}
           onCycle={input.onCycle ?? (() => {})}
-          onInterrupt={() => false}
+          onInterrupt={input.onInterrupt ?? (() => false)}
           onQueuedPromptAction={input.onQueuedPromptAction}
           onEditorOpen={async () => undefined}
           onInputClear={() => {}}
@@ -241,7 +243,8 @@ async function renderFooter(
           onLayout={() => {}}
           transcript={transcript}
           rows={() => input.rows ?? input.height ?? 8}
-          onSelect={() => {}}
+          onCopyText={(text, selections) => input.onCopyText?.(text, selections)}
+          onNotice={() => {}}
           onStatus={(status) => input.onStatus?.(status)}
           onSettingChange={(change) => input.onSettingChange?.(change)}
         />
@@ -277,6 +280,74 @@ async function renderFooter(
     },
   }
 }
+
+/** A chat with a reply and a draft, and the reply's first word selected. */
+async function selected(copy: MiniConfig["terminal"]) {
+  const copied: { text: string; selections: readonly string[] }[] = []
+  const interrupts: string[] = []
+  const app = await renderFooter({
+    height: 16,
+    rows: 4,
+    miniConfig: { ...miniConfig, terminal: copy },
+    state: { phase: "running" },
+    commits: [{ kind: "error", source: "system", text: "Selectable words", phase: "final" }],
+    onCopyText: (text, selections) => copied.push({ text, selections }),
+    onInterrupt: () => interrupts.push("interrupt") > 0,
+  })
+  await app.renderOnce()
+  await app.mockInput.typeText("draft")
+  const frame = await app.waitForFrame((frame) => frame.includes("Selectable") && frame.includes("draft"))
+  const rows = frame.split("\n")
+  const y = rows.findIndex((row) => row.includes("Selectable"))
+  const x = rows[y]!.indexOf("Selectable")
+  await app.mockMouse.drag(x, y, x + 9, y)
+  return { ...app, copied, interrupts, selected: () => app.renderer.getSelection()?.getSelectedText() ?? "" }
+}
+
+test("escape and ctrl+c are for the selection while text is selected", async () => {
+  const app = await selected({ copy: "both" })
+  try {
+    expect(app.copied).toEqual([{ text: "Selectable", selections: ["clipboard", "primary"] }])
+    app.mockInput.pressCtrlC()
+    expect(app.selected()).toBe("")
+    expect(app.renderer.currentFocusedEditor?.plainText).toBe("draft")
+    // It was copied as the mouse let go.
+    expect(app.copied).toHaveLength(1)
+    app.mockInput.pressEscape()
+    expect(app.interrupts).toEqual(["interrupt"])
+  } finally {
+    app.cleanup()
+  }
+
+  const again = await selected({ copy: "both" })
+  try {
+    again.mockInput.pressEscape()
+    expect(again.selected()).toBe("")
+    expect(again.interrupts).toEqual([])
+  } finally {
+    again.cleanup()
+  }
+})
+
+test("with manual copying only ctrl+c copies, and any other key drops the selection", async () => {
+  const app = await selected({ copy: "manual" })
+  try {
+    expect(app.copied).toEqual([])
+    app.mockInput.pressCtrlC()
+    expect(app.copied).toEqual([{ text: "Selectable", selections: ["clipboard"] }])
+  } finally {
+    app.cleanup()
+  }
+
+  const again = await selected({ copy: "manual" })
+  try {
+    await again.mockInput.typeText("!")
+    expect(again.selected()).toBe("")
+    expect(again.renderer.currentFocusedEditor?.plainText).toBe("draft!")
+  } finally {
+    again.cleanup()
+  }
+})
 
 test("ctrl+o opens the last entry in place of the prompt, and in full screen where it is", async () => {
   const output = Array.from({ length: 30 }, (_, index) => `row ${index + 1}`).join("\n")
@@ -803,6 +874,49 @@ test("entry content updates when live commit text changes", async () => {
     expect(app.captureCharFrame()).toContain("I need to inspect the codebase")
   } finally {
     app.renderer.destroy()
+  }
+})
+
+test("entry content restyles a commit when its kind changes", async () => {
+  const theme = await resolveTheme(themeRenderer.renderer, { name: "opencode", mode: "dark" })
+  const [commit, setCommit] = createSignal<StreamCommit>({
+    kind: "reasoning",
+    text: "Thinking: **bold**",
+    phase: "progress",
+    source: "reasoning",
+    messageID: "msg-1",
+    partID: "part-1",
+  })
+  const app = await testRender(
+    () => (
+      <box width={60} height={4}>
+        <EntryContent commit={commit()} theme={theme} />
+      </box>
+    ),
+    { width: 60, height: 4 },
+  )
+  const color = () =>
+    app
+      .captureSpans()
+      .lines.flatMap((line) => line.spans)
+      .find((span) => span.text.includes("bold"))
+      ?.fg.toInts()
+  try {
+    for (let pass = 0; pass < 5; pass += 1) await app.renderOnce()
+    expect(color()).toEqual((theme.entry.reasoning.body as RGBA).toInts())
+    setCommit({
+      kind: "assistant",
+      text: "**bold**",
+      phase: "progress",
+      source: "assistant",
+      messageID: "msg-1",
+      partID: "part-1",
+    })
+    for (let pass = 0; pass < 5; pass += 1) await app.renderOnce()
+    expect(color()).toEqual((theme.entry.assistant.body as RGBA).toInts())
+  } finally {
+    app.renderer.destroy()
+    theme.block.syntax?.destroy()
   }
 })
 
@@ -2651,7 +2765,7 @@ test("model panel keeps light search and options readable on a transparent backg
   }
 })
 
-test("ctrl+f moves a model to the favorites at the top of the menu, and back", async () => {
+test("ctrl+f changes a model's star and moves no row, so several favorites can be removed in a row", async () => {
   const names = ["Alpha", "Beta", "Gamma"]
   const providers: Provider[] = [
     {
@@ -2661,7 +2775,9 @@ test("ctrl+f moves a model to the favorites at the top of the menu, and back", a
     },
   ]
   // OpenCode keeps favorites whose provider is not connected. They are not listed.
-  const [favorites, setFavorites] = createSignal<PreferredModel[]>([{ providerID: "gone", modelID: "x" }])
+  const gone = { providerID: "gone", modelID: "x" }
+  const saved = (modelID: string) => ({ providerID: "openai", modelID })
+  const [favorites, setFavorites] = createSignal<PreferredModel[]>([gone, saved("Beta"), saved("Gamma")])
   const selected: string[] = []
   const app = await testRender(
     () => (
@@ -2669,7 +2785,7 @@ test("ctrl+f moves a model to the favorites at the top of the menu, and back", a
         <ModelMenu
           theme={() => THEME_DARK.footer}
           providers={() => providers}
-          current={() => undefined}
+          current={() => saved("Alpha")}
           favorites={favorites}
           onFavorite={(model) =>
             setFavorites((list) => favoriteModels(model, list, !list.some((item) => item.modelID === model.modelID)))
@@ -2681,26 +2797,42 @@ test("ctrl+f moves a model to the favorites at the top of the menu, and back", a
     ),
     { width: 100, height: COMMAND_PANEL_ROWS + 1 },
   )
-  const order = async () => {
+  // The rows in order, the starred ones with their star.
+  const rows = async () => {
     await app.renderOnce()
-    return app.captureCharFrame().match(/Favorites|(?:Alpha|Beta|Gamma)(?= {2})/g)
+    return app
+      .captureCharFrame()
+      .split("\n")
+      .flatMap((row) => {
+        const name = row.match(/Favorites|Alpha|Beta|Gamma/)?.[0]
+        return name ? [row.includes("*") ? `${name} *` : name] : []
+      })
   }
+  const toggle = () => app.mockInput.pressKey("f", { ctrl: true })
   try {
-    expect(await order()).toEqual(["Alpha", "Beta", "Gamma"])
-    app.mockInput.pressArrow("down")
-    app.mockInput.pressKey("f", { ctrl: true })
-    expect(await order()).toEqual(["Favorites", "Beta", "Alpha", "Gamma"])
+    expect(await rows()).toEqual(["Favorites", "Beta *", "Gamma *", "Alpha"])
+    app.mockInput.pressArrow("up")
+    toggle()
+    expect(await rows()).toEqual(["Favorites", "Beta *", "Gamma", "Alpha"])
+    app.mockInput.pressArrow("up")
+    toggle()
+    expect(await rows()).toEqual(["Favorites", "Beta", "Gamma", "Alpha"])
+    expect(favorites()).toEqual([gone])
     app.mockInput.pressEnter()
     expect(selected).toEqual(["Beta"])
 
-    // A search lists the favorite first, though the others match as well.
+    app.mockInput.pressArrow("down")
+    app.mockInput.pressArrow("down")
+    toggle()
+    expect(await rows()).toEqual(["Favorites", "Beta", "Gamma", "Alpha *"])
+
+    // Back at the first row, the heading above it shows again.
+    app.mockInput.pressKey("HOME")
+    expect((await rows())[0]).toBe("Favorites")
+
+    // A search lists that group first too, though the others match as well.
     app.mockInput.pressKey("a")
-    expect((await order())![0]).toBe("Beta")
-    expect(app.captureCharFrame()).toContain("* OpenAI")
-    app.mockInput.pressKey("f", { ctrl: true })
-    await app.renderOnce()
-    expect(app.captureCharFrame()).not.toContain("* OpenAI")
-    expect(favorites()).toEqual([{ providerID: "gone", modelID: "x" }])
+    expect((await rows()).at(-1)).toBe("Alpha *")
   } finally {
     app.renderer.destroy()
   }
@@ -2781,7 +2913,7 @@ test("agent panel shows eligible agents and marks the current agent", async () =
       .lines[app.renderer.currentFocusedRenderable!.y].spans.find((span) => span.text.includes("review"))!
     expect(query.fg.toInts()).toEqual((theme.footer.formfieldFocusedText as RGBA).toInts())
     expect(query.bg.toInts()).toEqual((theme.footer.formfieldFocusedBg as RGBA).toInts())
-    expect(app.renderer.getCursorState().color.toInts()).toEqual(query.fg.toInts())
+    expect(app.renderer.getCursorState().color.toInts()).toEqual((theme.footer.cursor as RGBA).toInts())
   } finally {
     app.renderer.destroy()
     theme.block.syntax?.destroy()

@@ -1,5 +1,5 @@
-// What the model did between saying something and changing something, in as few rows as that takes: a thought with what
-// it read, or the commands it ran. A command that takes long or fails gets rows of its own, with the end of its output.
+// What the model did between saying or thinking something and changing something, in as few rows as that takes: the
+// commands it ran and what it read. A command that takes long or fails gets rows of its own, with the end of its output.
 import { Locale } from "../base/locale"
 import { stringWidth } from "../base/width"
 import { answersNo, headline, programs } from "./shell"
@@ -13,15 +13,12 @@ import type { Activity, CommandRun, Wait } from "./types"
 export const LONG = 5_000
 const NAMES = 4
 const OUTPUT_ROWS = 4
-const THOUGHT_ROWS = 3
 
 export type Tone = "text" | "muted" | "error"
 export type Span = { text: string; tone: Tone; bold?: boolean }
 
 /** One row, as wide as its text, or a block of text that wraps when `wrap`. */
 export type Row = {
-  // `thinking` pulses in the agent's colour and `running` in the colour of text. The others are still.
-  mark?: "thinking" | "running" | "waiting" | "done" | "failed"
   indent: number
   // The line that ties a command's rows to the first one: a bend, a bend with more below, or the line passing by.
   arm?: "last" | "next" | "pass"
@@ -62,17 +59,9 @@ function wrap(value: string, width: number) {
   return Bun.wrapAnsi(value, Math.max(1, width), { hard: true, trim: false }).split("\n")
 }
 
-function thoughtText(value: string) {
-  return value
-    .replaceAll("[REDACTED]", "")
-    .replace(/\*\*(.+?)\*\*/g, "$1")
-    .trim()
-}
-
 /** Whether opening it shows more than its one row. */
-export function opens(activity: Activity) {
-  const { commands, looks, thought } = activity
-  return commands.length > 0 || looks.length > (thought ? 0 : 1) || !!thoughtText(thought?.text ?? "")
+export function opens({ commands, looks }: Activity) {
+  return commands.length > 0 || looks.length > 1
 }
 
 function isRunning(activity: Activity) {
@@ -80,7 +69,8 @@ function isRunning(activity: Activity) {
 }
 
 function ran(command: CommandRun, now: number) {
-  return command.started === undefined ? 0 : (command.ended ?? now) - command.started
+  if (command.started === undefined) return 0
+  return (command.ended ?? (command.status === "running" ? now : command.started)) - command.started
 }
 
 /**
@@ -92,7 +82,7 @@ export function activityRows(
   options: { width: number; now: number; open?: boolean; expand?: string },
 ): Row[] {
   if (activity.waits?.length) return waitRows(activity.waits, options)
-  return activity.commands.length > 0 ? commandRows(activity, options) : thoughtRows(activity, options)
+  return activity.commands.length > 0 ? commandRows(activity, options) : lookRows(activity, options)
 }
 
 /** What the agent waits for, or waited for: one thing in a row of its own, more as a list. */
@@ -102,13 +92,13 @@ function waitRows(waits: Wait[], { width, now }: Parameters<typeof activityRows>
   const first = waits[0]!
   if (waits.length > 1)
     return [
-      { mark: "waiting", indent: 0, spans: [muted("Waiting · "), strong(took(first))] },
+      { indent: 0, spans: [muted("Waiting · "), strong(took(first))] },
       ...waits.map((wait, index): Row => {
         const time = took(wait)
         return {
-          indent: 2,
+          indent: 0,
           arm: index === waits.length - 1 ? "last" : "next",
-          spans: [{ text: cut(wait.text, 6 + time.length), tone: "text" }, strong(`  ${time}`)],
+          spans: [{ text: cut(wait.text, 4 + time.length), tone: "text" }, strong(`  ${time}`)],
         }
       }),
     ]
@@ -116,11 +106,10 @@ function waitRows(waits: Wait[], { width, now }: Parameters<typeof activityRows>
   if (first.ended === undefined)
     return [
       {
-        mark: "waiting",
         indent: 0,
         spans: [
           muted("Waiting for "),
-          { text: cut(first.text, 17 + time.length), tone: "text" },
+          { text: cut(first.text, 15 + time.length), tone: "text" },
           muted(" · "),
           strong(time),
         ],
@@ -129,13 +118,12 @@ function waitRows(waits: Wait[], { width, now }: Parameters<typeof activityRows>
   const failed = first.failed ? `  ${first.failed}` : ""
   return [
     {
-      mark: failed ? "failed" : "done",
       indent: 0,
       spans: [
         muted("Waited "),
         strong(time),
         muted(" for "),
-        { text: cut(first.text, 14 + time.length + failed.length), tone: "text" },
+        { text: cut(first.text, 12 + time.length + failed.length), tone: "text" },
         ...(failed ? [{ text: failed, tone: "error" as const }] : []),
       ],
     },
@@ -146,49 +134,18 @@ function lowered(value: string) {
   return value.charAt(0).toLowerCase() + value.slice(1)
 }
 
-function thoughtRows(activity: Activity, options: Parameters<typeof activityRows>[1]): Row[] {
-  const { thought, looks } = activity
-  const found = looks.length > 0 ? exploredTitle(looks, activity.directory) : ""
-  const body = thoughtText(thought?.text ?? "")
-  const room = options.width - 2
-  if (thought && thought.ended === undefined) {
-    const time = seconds(options.now - (thought.started ?? options.now))
-    const lines = body ? wrap(body, room).filter((line) => line.trim()) : []
-    return [
-      {
-        mark: "thinking",
-        indent: 0,
-        spans: [muted("Thinking"), ...(time === "0s" ? [] : [muted(" · "), strong(time)])],
-      },
-      ...lines.slice(-THOUGHT_ROWS).map((line) => ({ indent: 2, spans: [muted(line.trim())] })),
-    ]
-  }
-  const took =
-    thought?.started === undefined
-      ? undefined
-      : seconds(Math.max(1000, Math.round((thought.ended! - thought.started) / 1000) * 1000))
-  const said = !thought ? [] : took ? [muted("Thought for "), strong(took)] : [muted("Thought")]
-  const left = room - said.reduce((sum, span) => sum + stringWidth(span.text), 0) - 2
-  const read = found ? counted(Locale.truncateWidth(thought ? `, ${lowered(found)}` : found, left)) : []
-  const first: Row = { indent: 2, spans: [...said, ...read] }
-  if (!options.open) return [first]
-  return [
-    first,
-    ...(body ? [{ indent: 2, wrap: true, spans: [muted(body)] }] : []),
-    ...(looks.length > 1 || (looks.length > 0 && thought)
-      ? [{ indent: 2, wrap: true, spans: [muted(lookList(activity))] }]
-      : []),
-  ]
+function lookRows(activity: Activity, options: Parameters<typeof activityRows>[1]): Row[] {
+  const found = Locale.truncateWidth(exploredTitle(activity.looks, activity.directory), options.width)
+  return [{ indent: 0, spans: counted(found) }, ...(options.open && opens(activity) ? [lookList(activity)] : [])]
 }
 
-function lookList(activity: Activity) {
-  return activity.looks
-    .flatMap((look) => {
-      const body = toolBody(look, activity.directory)
-      return body.type === "structured" && body.snapshot.kind === "steps" ? body.snapshot.items : []
-    })
-    .map((step) => step.title)
-    .join("\n")
+/** Everything it looked at, one to a line. */
+function lookList(activity: Activity): Row {
+  const titles = activity.looks.flatMap((look) => {
+    const body = toolBody(look, activity.directory)
+    return body.type === "structured" && body.snapshot.kind === "steps" ? body.snapshot.items : []
+  })
+  return { indent: 2, wrap: true, spans: [muted(titles.map((step) => step.title).join("\n"))] }
 }
 
 function commandRows(activity: Activity, options: Parameters<typeof activityRows>[1]): Row[] {
@@ -201,30 +158,31 @@ function commandRows(activity: Activity, options: Parameters<typeof activityRows
   if (names.length === 0) names.push(headline(commands[0]!.command) || "a command")
   const more = (shown: number) => (names.length > shown ? [strong(` +${names.length - shown}`), muted(" more")] : [])
   let shown = Math.min(NAMES, names.length)
-  const size = () =>
+  const rest = () =>
     stringWidth(
-      `  ${verb}${names.slice(0, shown).join(", ")}${more(shown)
+      `${verb}${more(shown)
         .map((span) => span.text)
-        .join("")}${looked}`,
+        .join("")}`,
     )
+  const size = () => rest() + stringWidth(names.slice(0, shown).join(", "))
   while (shown > 1 && size() > width) shown--
   const first: Row = {
-    mark: running ? "running" : commands.some((command) => command.status === "failed") ? "failed" : "done",
     indent: 0,
     spans: [
       muted(verb),
       ...names.slice(0, shown).flatMap((name, index): Span[] => [
         ...(index > 0 ? [muted(", ")] : []),
         {
-          text: Locale.truncateWidth(name, Math.max(8, width - 2 - verb.length - (names.length > shown ? 9 : 0))),
+          text: Locale.truncateWidth(name, Math.max(8, width - rest())),
           tone: "text",
         },
       ]),
       ...more(shown),
-      ...(size() <= width ? counted(looked) : []),
+      ...(size() + stringWidth(looked) <= width ? counted(looked) : []),
     ],
   }
-  if (options.open) return [first, ...commands.flatMap((command) => openRows(command, now))]
+  if (options.open)
+    return [first, ...(looked ? [lookList(activity)] : []), ...commands.flatMap((command) => openRows(command, now))]
   const arms = commands.filter((command) => command.status === "failed" || command.detail || ran(command, now) >= LONG)
   return [first, ...arms.flatMap((command, index) => armRows(command, index === arms.length - 1, options))]
 }
@@ -243,7 +201,7 @@ function ending(command: CommandRun, now: number): Span[] {
 
 /** A long or failed command under its group: what it is in two rows at most, then the end of what it prints. */
 function armRows(command: CommandRun, last: boolean, options: Parameters<typeof activityRows>[1]): Row[] {
-  const width = options.width - 4
+  const width = options.width - 2
   const end = ending(command, options.now)
   const room = Math.max(8, width - end.reduce((sum, span) => sum + stringWidth(span.text), 0))
   const lines = wrap(headline(command.command), room)
@@ -260,13 +218,13 @@ function armRows(command: CommandRun, last: boolean, options: Parameters<typeof 
           ),
         ]
       : lines
-  const under = last ? { indent: 4 } : { indent: 2, arm: "pass" as const }
+  const under = last ? { indent: 2 } : { indent: 0, arm: "pass" as const }
   const rows = (command.output ?? "").split("\n").filter((row) => row.trim())
   const kept = rows.slice(-OUTPUT_ROWS)
   const hidden = rows.length - kept.length
   return [
     ...words.map((line, index): Row => ({
-      ...(index === 0 ? { indent: 2, arm: last ? "last" : "next" } : under),
+      ...(index === 0 ? { indent: 0, arm: last ? "last" : "next" } : under),
       spans: [{ text: line.trim(), tone: "text" }, ...(index === words.length - 1 ? end : [])],
     })),
     ...kept.map((row): Row => ({ ...under, spans: [muted(Locale.truncateWidth(row, width))] })),

@@ -63,7 +63,7 @@ test("an entry that is whole prints once, below a blank row from the one before"
   transcript.append({ kind: "error", source: "system", text: "no model", phase: "final" })
   await printer.idle()
 
-  expect(printed()).toEqual(["┃ hello", "", "no model"])
+  expect(printed()).toEqual(["┃ hello", "", "Error: no model"])
   expect(printer.live()).toBeUndefined()
   await printer.idle()
   expect(printed()).toEqual([])
@@ -96,7 +96,7 @@ test("reset prints the chat again from its first entry", async () => {
   printer.reset()
   await printer.idle()
 
-  expect(printed().filter(Boolean)).toEqual(["one", "two"])
+  expect(printed().filter(Boolean)).toEqual(["Error: one", "Error: two"])
 })
 
 test("the footer hears of rows before they are handed over, so it can shrink in their frame", async () => {
@@ -129,11 +129,11 @@ test("a chat the terminal has already is not printed again, until it has to be",
   printer.resume(true)
   transcript.append({ kind: "error", source: "system", text: "after", phase: "final" })
   await printer.idle()
-  expect(printed().filter(Boolean)).toEqual(["after"])
+  expect(printed().filter(Boolean)).toEqual(["Error: after"])
 
   printer.reset()
   await printer.idle()
-  expect(printed().filter(Boolean)).toEqual(["┃ before", "after"])
+  expect(printed().filter(Boolean)).toEqual(["┃ before", "Error: after"])
 })
 
 /** A chat of `count` entries in a terminal, with what is written to it. */
@@ -172,7 +172,7 @@ async function terminal(count: number) {
     mono: () => false,
     agentColor: () => THEME_DARK.footer.categorical[0]!,
   })
-  const clear = () => out.renderer.resetSplitFooterForReplay({ clearSavedLines: true })
+  const clear = () => out.renderer.resetSplitFooterForReplay()
   /** The updates the terminal got since the last call, each as the text it shows at once. */
   const updates = async () => {
     await printer.idle()
@@ -188,16 +188,39 @@ async function terminal(count: number) {
 // A multiplexer gets OpenTUI's updates, one for each frame.
 const own = test.skipIf(synchronizedOutput === "auto")
 
-own("a chat that is printed again replaces the old one in a single update", async () => {
-  // More than OpenTUI prints in one frame.
-  const app = await terminal(400)
-  app.resize(80, 20)
-  app.printer.reprint(app.clear)
-  const updates = (await app.updates()).filter((update) => /\x1b\[3J|entry/.test(update))
-  expect(updates).toHaveLength(1)
-  expect(updates[0]!.indexOf("\x1b[?2026h")).toBeLessThan(updates[0]!.indexOf("\x1b[3J"))
-  const entries = [...updates[0]!.matchAll(/entry (\d+)\./g)].map((match) => Number(match[1]))
-  expect(entries).toEqual(Array.from({ length: 400 }, (_, index) => index))
+own(
+  "a resize prints the last screen of the chat again in a single update, and leaves the terminal's history",
+  async () => {
+    const app = await terminal(400)
+    app.resize(80, 20)
+    app.printer.reprint(app.clear)
+    const all = await app.updates()
+    expect(all.join("")).not.toContain("\x1b[3J")
+    const updates = all.filter((update) => /\x1b\[2J|entry/.test(update))
+    expect(updates).toHaveLength(1)
+    expect(updates[0]!.indexOf("\x1b[?2026h")).toBeLessThan(updates[0]!.indexOf("\x1b[2J"))
+    const entries = [...updates[0]!.matchAll(/entry (\d+)\./g)].map((match) => Number(match[1]))
+    // Each entry has a blank row above it.
+    expect(entries).toEqual(Array.from({ length: 10 }, (_, index) => 390 + index))
+  },
+)
+
+own("a chat that does not fill the screen keeps what is above it", async () => {
+  const app = await terminal(2)
+  const kept: boolean[] = []
+  const reprint = async () => {
+    app.printer.reprint((keep) => {
+      kept.push(keep)
+      app.clear()
+    })
+    await app.updates()
+  }
+  await reprint()
+  for (let index = 0; index < 20; index++)
+    app.transcript.append({ kind: "user", source: "system", text: "more", phase: "start", messageID: `more ${index}` })
+  await app.updates()
+  await reprint()
+  expect(kept).toEqual([true, false])
 })
 
 own("a second resize drops the chat that was being laid out", async () => {
@@ -208,8 +231,7 @@ own("a second resize drops the chat that was being laid out", async () => {
   app.resize(100, 20)
   app.printer.reprint(app.clear)
   const text = (await app.updates()).join("")
-  expect(text.split("\x1b[3J")).toHaveLength(2)
-  expect(text.match(/entry 0\./g)).toHaveLength(1)
+  expect(text.match(/entry 99\./g)).toHaveLength(1)
 })
 
 own("what arrives while the chat is laid out again is printed once, with the start of a reply", async () => {

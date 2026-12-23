@@ -233,8 +233,8 @@ export function FormBody(props: {
     try {
       if (props.openExternal) await props.openExternal(field.url)
       else {
-        const { openUrl } = await import("@opencode/util/open")
-        await openUrl(field.url)
+        const { openLink } = await import("../base/open")
+        await openLink(field.url)
       }
       setState((previous) => formSetExternalReady(previous, field.key))
     } catch {
@@ -566,7 +566,7 @@ export function FormBody(props: {
           focusedTextColor={props.theme.formfieldFocusedText}
           backgroundColor={props.theme.surface}
           focusedBackgroundColor={props.theme.formfieldFocusedBg}
-          cursorColor={props.theme.formfieldFocusedText}
+          cursorColor={props.theme.cursor}
           focused
           onSubmit={commitInput}
           onContentChange={() => {

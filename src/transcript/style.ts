@@ -1,10 +1,20 @@
 // The colour and weight of each kind of transcript entry.
-import { SyntaxStyle, TextAttributes, type ColorInput, type NativeResourceOwner } from "@opentui/core"
+import { SyntaxStyle, TextAttributes, parseColor, type ColorInput, type NativeResourceOwner } from "@opentui/core"
 import { type EntryTheme, type MiniTheme } from "../chat/theme"
 import type { StreamCommit } from "../chat/types"
 
 export function entrySyntax(theme: MiniTheme, owner: NativeResourceOwner): SyntaxStyle {
   return SyntaxStyle.fromStyles(theme.block.syntax?.getAllStyles() ?? {}, owner)
+}
+
+/** A thought is muted whatever is in it, as in OpenCode's `thinking-syntax.ts`. Only emphasis, as its label has, is not. */
+export function thinkingSyntax(theme: MiniTheme, owner: NativeResourceOwner): SyntaxStyle {
+  const fg = parseColor(theme.block.muted)
+  const styles = [...(theme.block.syntax?.getAllStyles() ?? [])]
+  return SyntaxStyle.fromStyles(
+    Object.fromEntries(styles.map(([name, style]) => [name, name === "markup.italic" ? style : { ...style, fg }])),
+    owner,
+  )
 }
 
 function entryFailed(commit: StreamCommit): boolean {

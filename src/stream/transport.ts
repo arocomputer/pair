@@ -18,6 +18,7 @@ import { ClientError } from "@opencode/client/promise"
 import { Event } from "@opencode/schema/event"
 import { SessionMessage } from "@opencode/schema/session-message"
 import { blockerStatus, pickBlockerView } from "../chat/blocker"
+import { failureCommit, failureText, type SessionError } from "../chat/failure"
 import { writeOutput } from "./stream"
 import { createFragments, fragmentRef, type Fragments } from "./fragment"
 import { toolImageCommits, userImageCommits, type ImageCommit } from "./image"
@@ -42,6 +43,7 @@ import type {
   Delivery,
   Prompt,
   PromptPart,
+  Provider,
   StreamCommit,
 } from "../chat/types"
 
@@ -57,8 +59,6 @@ type StreamInput = {
   sessionID: string
   thinking: () => boolean
   tools?: () => boolean
-  /** Whether everything prints in full: thoughts as they are written, and all that commands print. */
-  full?: () => boolean
   /** Whether a reply that arrives all at once is written out at reading speed. */
   smooth?: () => boolean
   replay?: boolean
@@ -68,7 +68,7 @@ type StreamInput = {
   trace?: Trace
   signal?: AbortSignal
   onCatalogRefresh?: (signal?: AbortSignal) => unknown
-  contextLimit?: (model: NonNullable<Launch["model"]>) => number | undefined
+  provider?: (id: string) => Provider | undefined
 }
 
 export type TurnInput = {
@@ -157,6 +157,8 @@ type State = {
   /** Bumped on every root execution lifecycle event; guards paints against stale acks. */
   executionEpoch: number
   errors: Set<string>
+  /** The error of the last step or compaction, which the end of the turn repeats. */
+  shownError?: SessionError
   pending: Map<string, PendingPrompt>
   admitted: Set<string>
   stepModel: Launch["model"]
@@ -191,10 +193,6 @@ function sameLocation(left: LocationRef | undefined, right: LocationRef | undefi
 
 function globalForm(form: FormInfo, location: LocationRef): PendingForm {
   return { ...form, location: { directory: location.directory } }
-}
-
-function errorMessage(error: { message?: string; _tag?: string }) {
-  return error.message || error._tag || "Session execution failed"
 }
 
 function pendingPrompt(item: SessionInboxInfo): PendingPrompt | undefined {
@@ -354,7 +352,7 @@ const catalogEvents = new Set([
   "reference.updated",
 ])
 
-// Bookkeeping rows (idle, switches, system) render nothing, so they don't count toward the replay limit.
+// Bookkeeping rows (idle without an error, switches, system) render nothing, so they don't count toward the replay limit.
 const replayedTypes = new Set<SessionMessageInfo["type"]>(["user", "assistant", "compaction", "skill", "shell"])
 
 // session.shell resolves after the command settled server-side; the matching
@@ -379,7 +377,7 @@ function skillCommit(messageID: string, name: string, skillID = messageID): Stre
     source: "system",
     messageID,
     partID: `skill:${skillID}`,
-    text: `▪ Skill "${name}"`,
+    text: `Skill "${name}"`,
     phase: "start",
   }
 }
@@ -413,13 +411,13 @@ function compactionSummary(messageID: string, text: string, phase: "progress" | 
   }
 }
 
-function compactionError(messageID: string, text: string): StreamCommit {
+function compactionError(messageID: string, error: SessionError, at: number): StreamCommit {
   return {
     kind: "error",
     source: "system",
     messageID,
     partID: "compaction:error",
-    text,
+    text: failureText(error, { at }),
     phase: "start",
   }
 }
@@ -564,23 +562,22 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     directory: input.location?.directory,
     signal: controller.signal,
     output: (query, options) => sdk.shell.output(query, options),
-    print: (commit) => {
-      write([commit])
-      // At once, or its rows show both here and in the chat until the next ones do.
-      showLive()
-    },
     finished: state.finishedTools,
   })
 
-  /** Whether a thought is held to print as one row. One that isn't stays that way if the settings change meanwhile. */
-  const holdsThought = (messageID: string, partID: string) => {
-    if (input.thinking() && !input.full?.()) return true
-    held.skipThought(messageID, partID)
-    return false
-  }
-
-  const think = (...thought: Parameters<typeof held.think>) => {
-    if (held.think(...thought)) showLiveSoon()
+  /** Prints what a thought says next. `before` is what it has said already, also while thinking was hidden. */
+  const think = (messageID: string, partID: string, text: string, before: string) => {
+    if (!input.thinking() || !text) return
+    write([
+      {
+        kind: "reasoning",
+        source: "reasoning",
+        text: before ? text : `Thinking: ${text}`,
+        phase: "progress",
+        messageID,
+        partID,
+      },
+    ])
   }
 
   let liveTimer: ReturnType<typeof setTimeout> | undefined
@@ -644,6 +641,35 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       state.imageIDs.add(key)
       return render
     })
+
+  /** Shows why a step or a turn failed, once for each message the server stores it on. */
+  const showFailure = (
+    messageID: string,
+    error: SessionError,
+    at: number,
+    options: { model?: Launch["model"]; render?: boolean } = {},
+  ) => {
+    if (state.errors.has(messageID)) return
+    state.errors.add(messageID)
+    if (options.render === false) return
+    if (state.wait) state.wait.failureRendered = true
+    const model = options.model
+    write([
+      failureCommit(messageID, error, {
+        at,
+        provider: model && input.provider?.(model.providerID),
+        modelID: model?.modelID,
+      }),
+    ])
+  }
+
+  /** Shows why a turn failed, unless its last step has said so. One that fails before its first step has only this. */
+  const showTurnFailure = (messageID: string, error: SessionError, at: number, render = true) => {
+    const shown = state.shownError
+    state.shownError = undefined
+    const repeated = shown?.type === error.type && shown.message === error.message
+    showFailure(messageID, error, at, { render: render && !repeated })
+  }
 
   const renderUser = (
     messageID: string,
@@ -916,10 +942,11 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       state.messageIDs.add(message.id)
       if (message.status === "running") state.activeCompaction = message.id
       if (message.status !== "running" && state.activeCompaction === message.id) state.activeCompaction = undefined
+      state.shownError = message.status === "failed" ? message.error : undefined
       if (visible) return
       if (message.status === "failed") {
         if (render && message.error.type !== "aborted")
-          write([compactionCommit(message.id), compactionError(message.id, message.error.message)])
+          write([compactionCommit(message.id), compactionError(message.id, message.error, message.time.created)])
         return
       }
       const fragment = { messageID: message.id, partID: "compaction:summary" }
@@ -931,6 +958,10 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
         ...(message.summary ? [compactionSummary(message.id, message.summary, "progress")] : []),
         ...(message.status === "completed" ? [compactionSummary(message.id, "", "final")] : []),
       ])
+      return
+    }
+    if (message.type === "idle") {
+      if (message.error) showTurnFailure(message.id, message.error, message.time.created, render)
       return
     }
     if (message.type !== "assistant") return
@@ -970,42 +1001,18 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       if (item.type === "reasoning") {
         const fragment = fragmentRef(message.id, "reasoning", reasoningOrdinal++)
         const update = state.fragments.project(fragment, item.text, render)
-        if (!input.full?.()) {
-          const ended = item.time?.completed ?? (writing ? undefined : (item.time?.created ?? 0))
-          if (render && input.thinking())
-            think(message.id, fragment.partID, item.text, { started: item.time?.created, ended })
-          else held.skipThought(message.id, fragment.partID)
-          continue
-        }
-        if (render && input.thinking() && item.text.length > update.previous.length)
-          write([
-            {
-              kind: "reasoning",
-              source: "reasoning",
-              text: update.previous.length === 0 ? `Thinking: ${item.text}` : item.text.slice(update.previous.length),
-              phase: "progress",
-              messageID: message.id,
-              partID: fragment.partID,
-            },
-          ])
+        if (render) think(message.id, fragment.partID, item.text.slice(update.previous.length), update.previous)
         continue
       }
       renderTool(message.id, item, render)
     }
-    if (message.error && !state.errors.has(message.id)) {
-      state.errors.add(message.id)
-      if (!render) return
-      if (state.wait) state.wait.failureRendered = true
-      write([
-        {
-          kind: "error",
-          source: "system",
-          text: errorMessage(message.error),
-          phase: "start",
-          messageID: message.id,
-        },
-      ])
-    }
+    state.shownError = message.error
+    // One that will be tried again shows above the prompt instead.
+    if (message.error && !message.retry)
+      showFailure(message.id, message.error, message.time.completed ?? message.time.created, {
+        model: { providerID: message.model.providerID, modelID: message.model.id },
+        render,
+      })
   }
 
   const projectedMessages = async (client: OpenCodeClient, signal: AbortSignal) => {
@@ -1027,7 +1034,9 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
         if (message.type === "agent-switched") agent = message.previous
         if (message.type === "user" && agent) state.userAgents.set(message.id, agent)
       }
-      listed.push(...page.data.filter((message) => replayedTypes.has(message.type)))
+      listed.push(
+        ...page.data.filter((message) => replayedTypes.has(message.type) || (message.type === "idle" && message.error)),
+      )
       if (listed.length >= limit || page.data.length < size || !page.cursor.next) return listed.toReversed()
       cursor = page.cursor.next
     }
@@ -1319,11 +1328,12 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       if (!state.activeCompaction) return
       const messageID = state.activeCompaction
       state.activeCompaction = undefined
+      state.shownError = event.data.error
       if (event.data.error.type === "aborted") {
         write([compactionSummary(messageID, "", "final")])
         return
       }
-      write([compactionSummary(messageID, "", "final"), compactionError(messageID, event.data.error.message)])
+      write([compactionSummary(messageID, "", "final"), compactionError(messageID, event.data.error, event.created)])
       return
     }
     if (event.type === "session.shell.started") {
@@ -1419,33 +1429,13 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
         ])
       return
     }
-    if (event.type === "session.reasoning.started") {
-      const { partID } = fragmentRef(event.data.assistantMessageID, "reasoning", event.data.ordinal)
-      if (holdsThought(event.data.assistantMessageID, partID))
-        think(event.data.assistantMessageID, partID, "", { started: event.created })
-      return
-    }
     if (event.type === "session.reasoning.delta") {
       const update = state.fragments.delta(
         fragmentRef(event.data.assistantMessageID, "reasoning", event.data.ordinal),
         event.data.delta,
       )
       if (!update) return
-      if (holdsThought(update.messageID, update.partID)) {
-        think(update.messageID, update.partID, update.text, { started: event.created })
-        return
-      }
-      if (input.thinking())
-        write([
-          {
-            kind: "reasoning",
-            source: "reasoning",
-            text: update.previous ? event.data.delta : `Thinking: ${event.data.delta}`,
-            phase: "progress",
-            messageID: event.data.assistantMessageID,
-            partID: update.partID,
-          },
-        ])
+      think(update.messageID, update.partID, event.data.delta, update.previous)
       return
     }
     if (event.type === "session.reasoning.ended") {
@@ -1453,21 +1443,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
         fragmentRef(event.data.assistantMessageID, "reasoning", event.data.ordinal),
         event.data.text,
       )
-      if (holdsThought(update.messageID, update.partID)) {
-        think(update.messageID, update.partID, update.text, { started: event.created, ended: event.created })
-        return
-      }
-      if (input.thinking() && event.data.text.length > update.previous.length)
-        write([
-          {
-            kind: "reasoning",
-            source: "reasoning",
-            text: update.previous ? event.data.text.slice(update.previous.length) : `Thinking: ${event.data.text}`,
-            phase: "progress",
-            messageID: event.data.assistantMessageID,
-            partID: update.partID,
-          },
-        ])
+      think(update.messageID, update.partID, event.data.text.slice(update.previous.length), update.previous)
       return
     }
     if (isToolEvent(event)) {
@@ -1525,7 +1501,8 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
         event.data.tokens.cache.write
       const cacheHitPercent =
         event.data.tokens.cache.read > 0 ? SessionTurn.cacheHitPercent(event.data.tokens) : undefined
-      const limit = state.stepModel ? input.contextLimit?.(state.stepModel) : undefined
+      const model = state.stepModel
+      const limit = model && input.provider?.(model.providerID)?.models[model.modelID]?.limit?.context
       state.stepModel = undefined
       state.retry = undefined
       flushQuietText(event.data.assistantMessageID)
@@ -1557,22 +1534,13 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       return
     }
     if (event.type === "session.step.failed") {
+      const model = state.stepModel
       state.stepModel = undefined
       state.retry = undefined
       flushQuietText(event.data.assistantMessageID)
-      const rendered = state.errors.has(event.data.assistantMessageID)
-      state.errors.add(event.data.assistantMessageID)
+      state.shownError = event.data.error
       if (state.wait) state.wait.failureRendered = true
-      if (rendered) return
-      write([
-        {
-          kind: "error",
-          source: "system",
-          text: errorMessage(event.data.error),
-          phase: "start",
-          messageID: event.data.assistantMessageID,
-        },
-      ])
+      showFailure(event.data.assistantMessageID, event.data.error, event.created, { model })
       return
     }
     if (event.type === "session.execution.started") {
@@ -1592,14 +1560,12 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       state.retry = undefined
       for (const messageID of [...state.quietText.keys()]) flushQuietText(messageID)
       if (event.type === "session.execution.interrupted") held.stop()
+      if (event.type === "session.execution.failed")
+        showTurnFailure(messageIDFromEvent(event.id), event.data.error, event.created)
       paintIdle("")
       const current = state.wait
       if (!current) return
       if (current.interrupted && event.type === "session.execution.interrupted" && event.data.reason === "user") {
-        return
-      }
-      if (event.type === "session.execution.failed") {
-        if (!current.failureRendered) current.terminalError = new Error(errorMessage(event.data.error))
         return
       }
       if (event.type === "session.execution.interrupted") {

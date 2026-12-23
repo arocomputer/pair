@@ -2,9 +2,9 @@
 import { useRenderer } from "@opentui/solid"
 import { MarkdownRenderable, TextAttributes, type Renderable, type SyntaxStyle } from "@opentui/core"
 import { For, Match, Switch, createMemo, onCleanup } from "solid-js"
-import { entryBody } from "./body"
+import { ERROR, entryBody } from "./body"
 import { monoMarkdownRenderable, monoMarkdownTableOptions, monoText } from "../chat/mono"
-import { entryColor, entryLook, entrySyntax } from "./style"
+import { entryColor, entryLook, entrySyntax, thinkingSyntax } from "./style"
 import stringWidth from "string-width"
 import { Locale } from "../base/locale"
 import { toolFiletype } from "../chat/tool"
@@ -17,19 +17,15 @@ import { todoMarker } from "../base/todo"
 import { PatchDiff } from "../component/patch"
 import { EmptyBorder } from "../ui/border"
 
-// A mark is there only when it says something: the square a call ran with, green when its command passed and muted
-// when there is no result to tell; a cross for a failure; a sign for a change. Reads and searches get none, only room.
-export const MARKS: Record<Step["mark"], string> = {
-  running: "▪",
-  done: "▪",
-  passed: "▪",
-  failed: "✗",
-  note: " ",
-  created: "+",
-  changed: "~",
-  deleted: "-",
+/** What became of a file. Nothing else has a sign before it. */
+export const SIGNS: Partial<Record<Step["kind"], string>> = { created: "+", changed: "~", deleted: "-" }
+
+/** Text with its web addresses apart, so a click opens them. Punctuation after one is not part of it. */
+function linked(text: string): { text: string; link?: string }[] {
+  return text
+    .split(/(https?:\/\/[^\s<>"'`]*[^\s<>"'`),.;:!?\]])/)
+    .map((part, index) => (index % 2 ? { text: part, link: part } : { text: part }))
 }
-export const MONO_MARKS = { ...MARKS, running: "*", done: "*", passed: "*", failed: "!" }
 
 export function entryGroupKey(commit: StreamCommit): string | undefined {
   if (!commit.partID) {
@@ -61,7 +57,7 @@ function entryLayout(commit: StreamCommit, body: EntryBody = entryBody(commit)):
     if (body.type === "activity") return "block"
     if (body.type === "structured")
       return body.snapshot.kind === "steps" &&
-        body.snapshot.items.every((step) => step.mark !== "failed" && !step.output && !step.diff) &&
+        body.snapshot.items.every((step) => step.kind !== "failed" && !step.output && !step.diff) &&
         !commit.edited
         ? "inline"
         : "block"
@@ -118,16 +114,28 @@ export function EntryContent(props: {
 }) {
   const renderer = useRenderer()
   const borrowers: Renderable[] = []
+  // The styles made for this entry alone.
+  const own: SyntaxStyle[] = []
+  const make = (style: SyntaxStyle) => {
+    own.push(style)
+    return style
+  }
   let fallback: SyntaxStyle | undefined
   const theme = createMemo(() => props.theme ?? THEME_DARK)
   const body = createMemo(() => props.body ?? entryBody(props.commit, props.opts))
   const style = createMemo(() => entryLook(props.commit, theme().entry))
-  const syntax = () => theme().block.syntax ?? (fallback ??= entrySyntax(THEME_DARK, renderer.nativeScene))
+  const thinking = createMemo(() => {
+    const syntax = theme().block.syntax
+    if (props.commit.kind !== "reasoning" || !syntax) return undefined
+    return make(thinkingSyntax(theme(), renderer.nativeScene))
+  })
+  const syntax = () =>
+    thinking() ?? theme().block.syntax ?? (fallback ??= make(entrySyntax(THEME_DARK, renderer.nativeScene)))
   onCleanup(() => {
-    if (!fallback) return
-    // Solid defers removed-node destruction; release borrowers before their fallback style.
+    if (own.length === 0) return
+    // Solid defers removed-node destruction; release borrowers before their styles.
     borrowers.forEach((node) => node.destroyRecursively())
-    fallback.destroy()
+    own.forEach((style) => style.destroy())
   })
   const color = createMemo(() => entryColor(props.commit, theme()))
   const streaming = createMemo(() => props.streaming ?? props.commit.phase === "progress")
@@ -161,40 +169,44 @@ export function EntryContent(props: {
   })
   const mono = () => props.opts?.mono === true
   const plain = (value: string) => (mono() ? monoText(value) : value)
-  const markColor = (mark: Step["mark"]) => {
-    if (mark === "failed") return theme().entry.error.body
-    if (mark === "passed" || mark === "created") return theme().block.success
-    if (mark === "deleted") return theme().block.diffHighlightRemoved
-    if (mark === "changed") return theme().block.text
-    if (mark === "running") return theme().footer.categorical[0]!
-    return theme().block.muted
+  const signColor = (kind: Step["kind"]) => {
+    if (kind === "created") return theme().block.success
+    if (kind === "deleted") return theme().block.diffHighlightRemoved
+    return theme().block.text
   }
   const stepView = (step: Step) => {
-    const mark = `${(mono() ? MONO_MARKS : MARKS)[step.mark]} `
+    const sign = SIGNS[step.kind] ? `${SIGNS[step.kind]} ` : ""
+    // Red says that it failed, in its reason when it gives one.
+    const told = step.kind === "failed" ? theme().entry.error.body : theme().block.muted
     const width = props.opts?.width ?? renderer.width
     // A reason that would squeeze out the name goes below it.
     const below = step.detail !== undefined && stringWidth(step.detail) > width / 2
     const note = step.note ? `  ${step.note}` : ""
     const added = step.added ? `  +${step.added}` : ""
     const removed = step.removed ? `${added ? " " : "  "}-${step.removed}` : ""
-    const detail = step.detail && !below ? plain(` · ${step.detail}`) : ""
-    const room = width - stringWidth(mark + note + added + removed + detail)
+    const reason = step.detail ?? (step.kind === "failed" && step.output ? "failed" : undefined)
+    const detail = reason && !below ? plain(` · ${reason}`) : ""
+    const room = width - stringWidth(sign + note + added + removed + detail)
     const title =
-      step.wrap || stringWidth(step.title) <= room
+      step.wrap || stringWidth(plain(step.title)) <= room
         ? plain(step.title)
         : plain(Locale.truncateWidth(step.title, Math.max(8, room - (mono() ? 2 : 0))))
     return (
       <box width="100%" flexDirection="column">
         <box width="100%" flexDirection="row">
-          <text flexShrink={0} fg={markColor(step.mark)}>
-            {mark}
-          </text>
+          {sign ? (
+            <text flexShrink={0} fg={signColor(step.kind)}>
+              {sign}
+            </text>
+          ) : null}
           <text
             flexShrink={1}
             wrapMode={step.wrap ? "word" : "none"}
-            fg={step.mark === "note" ? theme().block.muted : theme().block.text}
+            fg={
+              step.kind === "note" ? theme().block.muted : step.kind === "failed" && !reason ? told : theme().block.text
+            }
           >
-            {step.mark === "note" ? (
+            {step.kind === "note" ? (
               <Spans spans={counted(title)} theme={theme().block} error={theme().entry.error.body} mono={mono()} />
             ) : (
               title
@@ -202,12 +214,12 @@ export function EntryContent(props: {
             <span style={{ fg: theme().block.muted }}>{note}</span>
             <span style={{ fg: theme().block.diffHighlightAdded }}>{added}</span>
             <span style={{ fg: theme().block.diffHighlightRemoved }}>{removed}</span>
-            <span style={{ fg: theme().block.muted }}>{detail}</span>
+            <span style={{ fg: told }}>{detail}</span>
           </text>
         </box>
         {below ? (
           <box width="100%" paddingLeft={2}>
-            <text width="100%" wrapMode="word" fg={theme().block.muted}>
+            <text width="100%" wrapMode="word" fg={told}>
               {plain(step.detail!)}
             </text>
           </box>
@@ -216,7 +228,7 @@ export function EntryContent(props: {
           <box ref={(node: Renderable) => borrowers.push(node)} width="100%" paddingLeft={1}>
             <PatchDiff
               diff={step.diff.patch}
-              hunkFg={theme().block.diffLineNumber}
+              hunkFg={theme().block.diffHunk}
               view="unified"
               filetype={toolFiletype(step.diff.file)}
               syntaxStyle={syntax()}
@@ -289,6 +301,23 @@ export function EntryContent(props: {
             </text>
           </box>
         )}
+      </Match>
+      <Match when={props.commit.kind === "error" && text()}>
+        {(body) => {
+          const lines = () => body().content.slice(ERROR.length).split("\n")
+          return (
+            <text width="100%" wrapMode="word" fg={theme().block.text}>
+              <span style={{ fg: theme().entry.error.body, bold: true }}>{ERROR}</span>
+              <b>{lines()[0]}</b>
+              {linked(
+                lines()
+                  .slice(1)
+                  .map((line) => `\n${line}`)
+                  .join(""),
+              ).map((part) => (part.link ? <a href={part.link}>{part.text}</a> : part.text))}
+            </text>
+          )
+        }}
       </Match>
       <Match when={text()}>
         <text width="100%" wrapMode="word" fg={style().fg} attributes={style().attrs}>

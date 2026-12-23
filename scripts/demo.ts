@@ -4,13 +4,22 @@
 // steps below, with the pauses a model has. Its commands and edits run for real, on a copy of Mini in a temporary
 // folder with its own home, so nothing reaches your accounts, sessions or checkout. Each prompt you send plays the next
 // turn, whatever it says. Arguments go to Mini. `-m demo/writer` edits with other tools, and `-m demo/coder` works through
-// scripts and sends each reply whole, as Claude does. MINI_BIN runs a built Mini instead of this checkout.
+// scripts and sends each reply whole, as Claude does. `-m demo/refused` answers with errors. MINI_BIN runs a built Mini
+// instead of this checkout.
 import { $ } from "bun"
 import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import path from "node:path"
 
-type Step = { think?: string; say?: string; calls?: Array<{ name: string; args: Record<string, unknown> }> }
+type Step = {
+  think?: string
+  say?: string
+  calls?: Array<{ name: string; args: Record<string, unknown> }>
+  refuse?: Refusal
+}
+
+/** What a provider answers instead of a reply. */
+type Refusal = { status: number; body: unknown }
 
 // The patches below fit this commit, so later changes to Mini do not break the demo.
 const COMMIT = "f3ee10d"
@@ -259,6 +268,54 @@ return tests.output`),
   ],
 ]
 
+const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
+const refusal = (status: number, type: string, message: string, metadata?: object) => ({
+  refuse: { status, body: { type: "error", error: { type, message }, metadata } },
+})
+const page = "https://opencode.ai/console/wrk_demo/go"
+
+// For `-m demo/refused`: every way OpenCode Console turns a request away, then errors any provider can have. The first
+// comes in the middle of a turn.
+const REFUSED: Step[][] = [
+  [
+    { think: "Look at what changed first.", calls: [shell("git log --oneline -3")] },
+    refusal(429, "FreeLimitGoActiveError", "Free usage limit reached.", { workspace: "wrk_demo", reason: "go_active" }),
+  ],
+  [refusal(429, "FreeUsageLimitError", "Rate limit exceeded. Please try again later.")],
+  [
+    refusal(429, "GoUsageLimitError", "Go usage limit exceeded", {
+      workspace: "wrk_demo",
+      limitName: "5 hour",
+      resetsAt: inHours(3),
+      action: { kind: "extra_usage", url: page },
+      secondary: { kind: "upgrade", url: page },
+    }),
+  ],
+  [
+    refusal(403, "permission_error", "OpenCode Go is paused", {
+      workspace: "wrk_demo",
+      reason: "paused",
+      resumesAt: inHours(200),
+      action: { kind: "resume", url: page },
+    }),
+  ],
+  [
+    refusal(429, "BudgetLimitError", "A budget policy has been reached.", {
+      coverage: "models",
+      resetsAt: inHours(90),
+    }),
+  ],
+  [refusal(402, "CreditLimitExceeded", "Insufficient balance.")],
+  [refusal(401, "authentication_error", "Incorrect API key provided.")],
+  [
+    refusal(
+      400,
+      "invalid_request_error",
+      "Unsupported parameter: 'reasoning_effort' is not supported with this model.",
+    ),
+  ],
+]
+
 /** The step a request is waiting for: the turn is the count of prompts so far, the step the replies since the last. */
 function next(model: string, messages: Array<{ role: string; content: unknown }>): Step {
   const text = (content: unknown): string =>
@@ -269,7 +326,9 @@ function next(model: string, messages: Array<{ role: string; content: unknown }>
   )
   const done = messages.slice(prompts.at(-1) ?? 0).filter((message) => message.role === "assistant").length
   const child = text(messages[prompts.at(-1) ?? 0]?.content).includes(EXPLORE)
-  const steps = child ? EXPLORER : (model === "writer" ? WRITER : model === "coder" ? CODER : TURNS)[prompts.length - 1]
+  const steps = child
+    ? EXPLORER
+    : ({ writer: WRITER, coder: CODER, refused: REFUSED }[model] ?? TURNS)[prompts.length - 1]
   if (!steps) return { say: "That's the end of the demo. Run it again to start over." }
   return steps[done] ?? { say: "Done." }
 }
@@ -337,9 +396,10 @@ const model = Bun.serve({
   async fetch(request) {
     const body = await request.json()
     // A request without tools asks for the session's title.
-    return body.tools?.length
-      ? reply(next(body.model, body.messages), body.model === "coder")
-      : reply({ say: "Emoji in session titles" })
+    if (!body.tools?.length) return reply({ say: "Emoji in session titles" })
+    const step = next(body.model, body.messages)
+    if (step.refuse) return Response.json(step.refuse.body, { status: step.refuse.status })
+    return reply(step, body.model === "coder")
   },
 })
 
@@ -364,7 +424,12 @@ try {
           package: "@opencode/ai/providers/openai-compatible",
           settings: { baseURL: `http://127.0.0.1:${model.port}/v1`, apiKey: "demo" },
           // OpenCode gives models named gpt- its patch tool, which is what most edits go through.
-          models: { "gpt-demo": { name: "GPT Demo" }, writer: { name: "Demo Writer" }, coder: { name: "Demo Coder" } },
+          models: {
+            "gpt-demo": { name: "GPT Demo" },
+            writer: { name: "Demo Writer" },
+            coder: { name: "Demo Coder" },
+            refused: { name: "Demo Refused" },
+          },
         },
       },
     }),

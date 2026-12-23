@@ -4,7 +4,7 @@ import { TextAttributes, type InputRenderable, type KeyEvent } from "@opentui/co
 import { useKeyboard, useRenderer, type JSX } from "@opentui/solid"
 import { useTerminalDimensions } from "../base/dimensions"
 import fuzzysort from "fuzzysort"
-import { createEffect, createMemo, createSignal, type Accessor } from "solid-js"
+import { createEffect, createMemo, createSignal, untrack, type Accessor } from "solid-js"
 import { Keymap } from "../context/keymap"
 import { COMPACT_WIDTH, Menu, createMenuState, menuText, type MenuItem } from "./menu"
 import { preferenceKey, type PreferredModel } from "../base/preference"
@@ -43,6 +43,9 @@ type CommandEntry =
   | (PanelEntry & { action: "slash"; name: string })
   | (PanelEntry & { action: "clear" })
   | (PanelEntry & { action: "exit" })
+
+/** The model menu's first group. */
+const FAVORITES = "Favorites"
 
 type ModelEntry = PanelEntry & {
   providerID: string
@@ -170,14 +173,16 @@ function createSearch<T extends PanelEntry>(input: {
     menu.reset()
   })
 
+  // Entries that change without moving it leave the selection where it is.
+  const current = createMemo(() => (input.isCurrent ? items().findIndex(input.isCurrent) : -1))
   createEffect(() => {
-    if (!input.isCurrent || query().trim()) {
+    if (query().trim()) {
       return
     }
 
-    const index = items().findIndex(input.isCurrent)
+    const index = current()
     if (index !== -1) {
-      menu.reveal(index)
+      untrack(() => menu.reveal(index))
     }
   })
 
@@ -344,7 +349,7 @@ function PanelShell(props: {
           }
           placeholder={props.placeholder}
           placeholderColor={props.theme().muted}
-          cursorColor={props.background === false ? props.theme().formfieldText : props.theme().formfieldFocusedText}
+          cursorColor={props.theme().cursor}
           onInput={props.onQuery}
           ref={(input) => {
             props.inputRef(input)
@@ -1114,7 +1119,7 @@ export function ModelMenu(props: {
   theme: Accessor<FooterTheme>
   providers: Accessor<Provider[] | undefined>
   current: Accessor<Launch["model"]>
-  /** Listed first, in this order. */
+  /** Listed first, in the order they have as the menu opens. */
   favorites?: Accessor<PreferredModel[]>
   onFavorite?: (model: PreferredModel) => void
   onClose: () => void
@@ -1164,17 +1169,25 @@ export function ModelMenu(props: {
         return a.display.localeCompare(b.display)
       }),
   )
-  // As in OpenCode's `dialog-model.tsx`: a favorite is in its own group instead of its provider's.
+  // As in OpenCode's `dialog-model.tsx`: a favorite is in its own group instead of its provider's, and a change only sets
+  // or clears its `*`. The rows stay where they are until the menu opens again, so several can be changed in a row.
+  const [grouped, setGrouped] = createSignal<PreferredModel[]>()
   const entries = createMemo<ModelEntry[]>(() => {
+    const saved = props.favorites?.() ?? []
+    const keys = new Set(saved.map(preferenceKey))
+    const mark = (model: ModelEntry): ModelEntry =>
+      keys.has(preferenceKey(model))
+        ? { ...model, footer: ["*", model.footer].filter(Boolean).join(" "), favorite: true }
+        : model
     const rest = new Map(models().map((model) => [preferenceKey(model), model]))
-    const favorites = (props.favorites?.() ?? []).flatMap((item) => {
+    const favorites = (grouped() ?? saved).flatMap((item) => {
       const model = rest.get(preferenceKey(item))
       if (!model) return []
       rest.delete(preferenceKey(item))
       const footer = model.current ? model.footer : model.providerName
-      return [{ ...model, category: "Favorites", footer, favorite: true }]
+      return [mark({ ...model, category: FAVORITES, footer })]
     })
-    return [...favorites, ...rest.values()]
+    return [...favorites, ...[...rest.values()].map(mark)]
   })
   const controller = createSearch({
     entries,
@@ -1182,7 +1195,7 @@ export function ModelMenu(props: {
     onClose: props.onClose,
     onSelect: (item) => props.onSelect({ providerID: item.providerID, modelID: item.modelID }),
     isCurrent: (item) => item.current,
-    isFirst: (item) => item.favorite,
+    isFirst: (item) => item.category === FAVORITES,
   })
   Keymap.createLayer(() => ({
     priority: 1,
@@ -1194,10 +1207,8 @@ export function ModelMenu(props: {
         run() {
           const model = controller.items()[controller.menu.selected()]
           if (!model) return
+          setGrouped((list) => list ?? props.favorites?.() ?? [])
           props.onFavorite?.(model)
-          // The row moves, and the selection goes with it.
-          const index = controller.items().findIndex((item) => preferenceKey(item) === preferenceKey(model))
-          if (index !== -1) controller.menu.reveal(index)
         },
       },
     ],

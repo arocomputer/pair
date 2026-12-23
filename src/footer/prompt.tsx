@@ -45,17 +45,7 @@ import { Keymap } from "../context/keymap"
 import { realignEditorPromptParts, resolveEditorSlashValue } from "../chat/edited"
 import { COMPACT_WIDTH, MENU_ROWS, createMenuState, type MenuItem } from "./menu"
 import type { FooterTheme } from "../chat/theme"
-import type {
-  QueuedPrompt,
-  FooterState,
-  Agent,
-  Command,
-  Delivery,
-  Prompt,
-  PromptPart,
-  Reference,
-  MiniConfig,
-} from "../chat/types"
+import type { QueuedPrompt, FooterState, Agent, Command, Delivery, Prompt, PromptPart, Reference } from "../chat/types"
 import { EmptyBorder } from "../ui/border"
 
 const AUTOCOMPLETE_ROWS = MENU_ROWS
@@ -215,7 +205,6 @@ export function PromptBody(props: {
   background: () => ColorInput
   rail: () => ColorInput
   mono: boolean
-  cursorStyle: MiniConfig["cursor"]
   placeholder: () => StyledText | string
   onSubmit: () => void
   onKeyDown: (event: KeyEvent) => void
@@ -289,8 +278,7 @@ export function PromptBody(props: {
           focusedTextColor={props.theme().text}
           backgroundColor={props.background()}
           focusedBackgroundColor={props.background()}
-          cursorColor={props.theme().text}
-          cursorStyle={props.cursorStyle}
+          cursorColor={props.theme().cursor}
           onSubmit={props.onSubmit}
           onKeyDown={props.onKeyDown}
           onPaste={(event) => {
