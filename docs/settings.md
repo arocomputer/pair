@@ -66,7 +66,7 @@ OpenCode named these settings for its mini mode, and Mini reads the same block.
 | `thinking`     | `show`, `hide`   | The model's reasoning                                                |
 | `tools`        | `show`, `hide`   | Tool calls and the text before them                                  |
 | `shell_output` | `show`, `hide`   | The raw output of commands the model runs                            |
-| `turn_summary` | `show`, `hide`   | The line under a finished turn: agent, model and how long it took    |
+| `turn_summary` | `show`, `hide`   | The line under a finished turn: agent, model and how long it took, with what it left in the background |
 | `footer`       | `show`, `hide`   | Activity, model and context details in the status line. Updates show either way |
 | `splash`       | `show`, `hide`   | The banners when a chat starts and when Mini closes                  |
 | `work_spinner` | a spinner's name | The animation while the model works                                  |

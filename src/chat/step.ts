@@ -410,6 +410,9 @@ export function toolBody(part: SessionMessageAssistantTool, directory?: string, 
   if (LOOKS.has(tool.name) || tool.name === "webfetch" || tool.name === "skill") return steps([{ mark: "note", title }])
   if (tool.name === "websearch")
     return steps([{ mark: "note", title, detail: webSearchProviderName(metadata.provider) || undefined }])
+  // A script that goes on without its call.
+  if (tool.name === "execute" && metadata.jobID)
+    return steps([{ mark: "note", title, detail: "running in the background" }])
   return steps([
     { mark: "done", title, detail: time, output: full ? trimRows(output) || metadataText(metadata) : undefined },
   ])
@@ -429,7 +432,8 @@ export function toolEntryBody(commit: StreamCommit, full: boolean, quiet = false
   }
   if (commit.activity) {
     const activity = quiet ? withoutTools(commit.activity) : commit.activity
-    if (!activity.thought && activity.looks.length + activity.commands.length === 0) return { type: "none" }
+    if (!activity.thought && activity.looks.length + activity.commands.length === 0 && !activity.waits)
+      return { type: "none" }
     return { type: "activity", activity, open: full }
   }
   if (commit.edited) {
@@ -445,7 +449,12 @@ export function toolEntryBody(commit: StreamCommit, full: boolean, quiet = false
 
 /** An activity as it shows while tool calls are hidden: of those only the commands that failed. */
 function withoutTools(activity: Activity): Activity {
-  return { ...activity, looks: [], commands: activity.commands.filter((command) => command.status === "failed") }
+  return {
+    ...activity,
+    waits: undefined,
+    looks: [],
+    commands: activity.commands.filter((command) => command.status === "failed"),
+  }
 }
 
 /** The rows for the calls a script made, in order: reads and searches in a row share one, unless `full`. */

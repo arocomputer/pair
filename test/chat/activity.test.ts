@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { activityRows, counted, type Row } from "../../src/chat/activity"
-import type { Activity, CommandRun } from "../../src/chat/types"
+import type { Activity, CommandRun, Wait } from "../../src/chat/types"
 import { toolPart } from "../fixture/tool"
 
 const ARMS = { last: "└ ", next: "├ ", pass: "│ " }
@@ -9,7 +9,7 @@ function drawn(rows: Row[]) {
   return rows.map(
     (row) =>
       " ".repeat(row.indent) +
-      (row.mark ? "● " : "") +
+      (row.mark ? (row.mark === "waiting" ? "○ " : "● ") : "") +
       (row.arm ? ARMS[row.arm] : "") +
       row.spans.map((span) => span.text).join(""),
   )
@@ -77,4 +77,20 @@ test("only counts are bold, not a number in a name", () => {
   const bold = (value: string) => counted(value).flatMap((span) => (span.bold ? [span.text] : []))
   expect(bold("Read 3 files, searched for 2 patterns")).toEqual(["3", "2"])
   expect(bold("Read v2 files.md")).toEqual([])
+})
+
+test("what the agent waits for is one row, and a list once there are more", () => {
+  const checks = { id: "a", text: "gh pr checks 17 --watch", started: 0 }
+  const waits = (...waits: Wait[]): Activity => ({ id: "waiting", looks: [], commands: [], waits })
+  expect(show(waits(checks))).toEqual(["○ Waiting for gh pr checks 17 --watch · 9s"])
+  expect(show(waits(checks), { width: 30 })).toEqual(["○ Waiting for gh pr chec… · 9s"])
+  expect(show(waits(checks, { id: "b", text: "bun test", started: 5_000 }))).toEqual([
+    "○ Waiting · 9s",
+    "  ├ gh pr checks 17 --watch  9s",
+    "  └ bun test  4s",
+  ])
+  expect(show(waits({ ...checks, ended: 372_000 }))).toEqual(["● Waited 6m 12s for gh pr checks 17 --watch"])
+  expect(show(waits({ ...checks, ended: 3_000, failed: "stopped" }))).toEqual([
+    "● Waited 3s for gh pr checks 17 --watch  stopped",
+  ])
 })

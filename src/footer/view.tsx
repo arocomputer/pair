@@ -52,6 +52,7 @@ import { createSingleFlight } from "../base/flight"
 import type {
   FooterPromptRoute,
   Activity,
+  Wait,
   LiveStep,
   QueuedPrompt,
   FooterState,
@@ -114,6 +115,8 @@ type FooterLayoutProps = {
   live?: () => LiveStep[]
   // What the model does until it says or changes something. It prints once that is over.
   activity?: () => Activity | undefined
+  // What still runs in the background. It shows once the agent is done talking.
+  waits?: () => Wait[]
   // Tells what key opens an entry in full, for the entries that are printed.
   onExpandKey?: (key: () => string | undefined) => void
   // The blank rows above the first running call.
@@ -631,7 +634,11 @@ export function FooterLayout(props: FooterLayoutProps) {
     setOpened((list) => (list.has(key) ? new Set([...list].filter((item) => item !== key)) : new Set([...list, key])))
   }
   let toggle: (key: string) => void = open
-  const activity = createMemo(() => (busy() ? props.activity?.() : undefined))
+  const activity = createMemo<Activity | undefined>(() => {
+    if (busy()) return props.activity?.()
+    const waits = props.waits?.() ?? []
+    return waits.length > 0 ? { id: "waiting", looks: [], commands: [], waits } : undefined
+  })
   const activityOpen = createMemo(() => props.fullscreen && opened().has(activity()?.id ?? ""))
   const mouse = () => props.fullscreen && props.miniConfig.mouse
   const expandKey = () => shortcut("tool.output") || undefined
@@ -654,7 +661,7 @@ export function FooterLayout(props: FooterLayoutProps) {
   }
   // One clock for the rows and their times, so they are counted as they are drawn.
   const [now, setNow] = createSignal(Date.now())
-  const going = createMemo(() => busy() && (!!activity() || (props.live?.() ?? []).length > 0))
+  const going = createMemo(() => !!activity() || (busy() && (props.live?.() ?? []).length > 0))
   createEffect(() => {
     if (!going()) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -669,7 +676,7 @@ export function FooterLayout(props: FooterLayoutProps) {
       width: term().width - (props.mono ? 4 : 0),
       height: renderer.terminalHeight,
       now: Date.now(),
-      gap: props.liveGap?.() ?? 1,
+      gap: busy() ? (props.liveGap?.() ?? 1) : 1,
       open: activityOpen(),
       expand: mouse() ? undefined : expandKey(),
     })

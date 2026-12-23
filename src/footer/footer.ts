@@ -37,6 +37,7 @@ import type {
   FooterPromptRoute,
   Activity,
   LiveStep,
+  Wait,
   QueuedPrompt,
   FooterState,
   FooterSubagentState,
@@ -229,6 +230,8 @@ export class Footer implements FooterApi {
   private setLive: Setter<LiveStep[]>
   private activity: Accessor<Activity | undefined>
   private setActivity: Setter<Activity | undefined>
+  private waits: Accessor<Wait[]>
+  private setWaits: Setter<Wait[]>
   private liveGap: Accessor<number>
   // Activities and changes, as they printed, for the output viewer.
   private outputs: Accessor<StreamCommit[]>
@@ -252,6 +255,8 @@ export class Footer implements FooterApi {
   private exitTimeout: NodeJS.Timeout | undefined
   private noticeTimeout: NodeJS.Timeout | undefined
   private turnAgent: string | undefined
+  // A turn that is over but for what it left in the background. `resumed` once the agent went on by itself.
+  private finished: { agent: string; model: string; started: number; duration: string; resumed?: boolean } | undefined
   private sending = false
   private requestExitHandler: (() => boolean) | undefined
   private startup: Accessor<FooterOptions["startup"]>
@@ -339,6 +344,9 @@ export class Footer implements FooterApi {
     const [activity, setActivity] = createSignal<Activity | undefined>()
     this.activity = activity
     this.setActivity = setActivity
+    const [waits, setWaits] = createSignal<Wait[]>([])
+    this.waits = waits
+    this.setWaits = setWaits
     const [liveGap, setLiveGap] = createSignal(1)
     this.liveGap = liveGap
     this.setLiveGap = setLiveGap
@@ -434,6 +442,7 @@ export class Footer implements FooterApi {
               queuedPrompts: footer.queuedPrompts,
               live: footer.live,
               activity: footer.activity,
+              waits: footer.waits,
               onExpandKey: (key) => (footer.expandKey = key),
               liveGap: footer.liveGap,
               outputs: footer.outputs,
@@ -576,12 +585,13 @@ export class Footer implements FooterApi {
       this.turnAgent = undefined
       if (this.miniSettings().turn_summary === "hide") return
       const current = this.currentModel()
-      const commit = turnSummaryCommit({
+      this.finished = {
         agent,
         model: current ? modelInfo(this.providers(), current).model : this.state().model,
-        duration: next.duration,
-      })
-      this.append(commit)
+        started: next.started,
+        duration: Locale.duration(Math.max(0, Date.now() - next.started)),
+      }
+      if (this.waits().length === 0) this.summarize()
       return
     }
 
@@ -631,8 +641,23 @@ export class Footer implements FooterApi {
       return
     }
 
+    if (next.type === "stream.waiting") {
+      // After the rows queued before it, so what is over leaves in the frame its line shows.
+      queueMicrotask(() => {
+        if (this.isGone) return
+        this.flush()
+        this.setWaits(next.waits)
+      })
+      return
+    }
+
     const patch = eventPatch(next)
     if (patch) {
+      // Another prompt ends the wait for the last turn. When the agent goes on by itself, the turn took until now.
+      if (next.type === "turn.send") this.summarize()
+      else if (this.finished && patch.phase === "running") this.finished.resumed = true
+      else if (this.finished?.resumed && patch.phase === "idle" && this.waits().length === 0)
+        this.summarize(Locale.duration(Date.now() - this.finished.started))
       if (typeof patch.status === "string") {
         this.clearNoticeTimer()
         patch.notice = ""
@@ -740,7 +765,7 @@ export class Footer implements FooterApi {
       partID &&
       commit.kind === "tool" &&
       commit.phase === "final" &&
-      (commit.activity || (commit.part && OUTPUT_TOOLS.has(commit.part.name)))
+      ((commit.activity && !commit.activity.waits) || (commit.part && OUTPUT_TOOLS.has(commit.part.name)))
     ) {
       this.setOutputs((list) =>
         list.some((item) => item.partID === partID)
@@ -767,6 +792,14 @@ export class Footer implements FooterApi {
     })
   }
 
+  /** Prints the line under the turn that is over, once. */
+  private summarize(duration?: string) {
+    const turn = this.finished
+    this.finished = undefined
+    if (turn)
+      this.append(turnSummaryCommit({ agent: turn.agent, model: turn.model, duration: duration ?? turn.duration }))
+  }
+
   public idle(): Promise<void> {
     if (this.isGone) {
       return Promise.resolve()
@@ -786,6 +819,8 @@ export class Footer implements FooterApi {
     this.setHeld(undefined)
     this.setLive([])
     this.setActivity(undefined)
+    this.setWaits([])
+    this.finished = undefined
     this.setOutputs([])
     this.transcript.reset()
     this.printer?.reset()

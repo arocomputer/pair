@@ -74,6 +74,12 @@ export function ActivityView(props: {
         />
       )
     const dot = props.mono ? (row.mark === "failed" ? "!" : "*") : "●"
+    if (row.mark === "waiting")
+      return (
+        <text flexShrink={0} fg={props.theme.block.muted}>
+          {props.mono ? "o" : "○"}
+        </text>
+      )
     if (row.mark === "running") return <Pulse mark={dot} color={props.theme.block.text} still={props.still === true} />
     return (
       <text flexShrink={0} fg={row.mark === "failed" ? props.theme.entry.error.body : props.theme.block.muted}>

@@ -195,6 +195,7 @@ function sdk(input: {
     const message = input.messages?.[request.sessionID]?.find((item) => item.id === request.messageID)
     return message ? (ok(message) as never) : Promise.reject(new Error(`message not found: ${request.messageID}`))
   })
+  spyOn(client.experimental.job, "list").mockImplementation(() => ok([]))
   spyOn(client.session, "switchAgent").mockImplementation(() => ok(undefined))
   spyOn(client.session, "switchModel").mockImplementation(() => ok(undefined))
   // The generated methods have conditional return types for throwOnError; the
@@ -2398,6 +2399,7 @@ describe("V2 mini transport", () => {
     name: string,
     input: Record<string, string>,
     end: "success" | "failed" | "running" = "success",
+    metadata: Record<string, string> = {},
   ) => {
     const data = { sessionID: "ses_1", assistantMessageID: "msg_tools", id, executed: true }
     events.push({
@@ -2420,7 +2422,7 @@ describe("V2 mini transport", () => {
         created: 3,
         type: "session.tool.success",
         durable: durable("ses_1", 0, 2),
-        data: { ...data, metadata: {}, content: [{ type: "text", text: "" }] },
+        data: { ...data, metadata, content: [{ type: "text", text: "" }] },
       })
     if (end === "failed")
       events.push({
@@ -2608,6 +2610,122 @@ describe("V2 mini transport", () => {
     })
     while (ui.commits.length === 0) await Bun.sleep(0)
     expect(shown()?.activity).toBeUndefined()
+    await transport.close()
+  })
+
+  test("work left in the background is waited for once the turn is over, and leaves a line when it ends", async () => {
+    const events = feed()
+    events.push(connected())
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: sdk({ streams: [events] }),
+      sessionID: "ses_1",
+      thinking: () => false,
+      footer: ui.api,
+    })
+    const job = (id: string, status: "running" | "completed", more: object) =>
+      events.push({
+        id: `evt_${id}_${status}`,
+        created: 1,
+        type: "experimental.job.updated",
+        data: {
+          info: {
+            id,
+            sessionID: "ses_1",
+            status,
+            time: { started: 1_000, ...(status === "completed" ? { completed: 61_000 } : {}) },
+            ...more,
+          },
+        },
+      } as StreamEvent)
+    const waits = () => ui.events.findLast((event) => event.type === "stream.waiting")?.waits
+    const until = async (done: () => boolean) => {
+      for (let tries = 0; !done() && tries < 200; tries++) await Bun.sleep(5)
+    }
+
+    events.push(execution("evt_go", "started"))
+    // Over before the agent was done talking, so nobody waited for it. The server is there for the user.
+    job("quick", "running", { kind: "shell", command: "ls" })
+    job("quick", "completed", { kind: "shell", command: "ls" })
+    job("server", "running", { kind: "shell", command: "bun dev", persistent: true })
+    job("script", "running", { kind: "codemode" })
+    events.push({
+      id: "evt_shell",
+      created: 1,
+      type: "shell.created",
+      data: {
+        info: {
+          id: "sh_1",
+          status: "running",
+          command: "cd /repo && gh pr checks 17 --watch",
+          metadata: { sessionID: "ses_1", callID: "wait" },
+          time: { started: 1_000 },
+        },
+      },
+    } as unknown as StreamEvent)
+    toolEvents(events, "wait", "execute", { code: "" }, "success", { jobID: "script" })
+    events.push(execution("evt_done", "succeeded"))
+    await until(() => waits()?.[0]?.text === "gh pr checks 17 --watch")
+    expect(waits()).toEqual([{ id: "script", text: "gh pr checks 17 --watch", started: 1_000 }])
+
+    job("script", "completed", { kind: "codemode" })
+    await until(() => waits()?.length === 0)
+    expect(waits()).toEqual([])
+    expect(ui.commits.flatMap((commit) => commit.activity?.waits ?? [])).toEqual([
+      { id: "script", text: "gh pr checks 17 --watch", started: 1_000, ended: 61_000 },
+    ])
+    await transport.close()
+  })
+
+  test("a chat that opens while its agent waits says so, with the command its script runs", async () => {
+    const events = feed()
+    events.push(connected())
+    const call = toolPart(
+      "execute",
+      {
+        status: "completed",
+        input: { code: "" },
+        metadata: { jobID: "script" },
+        content: [{ type: "text", text: "Script script started in the background." }],
+      },
+      "wait",
+    )
+    const client = sdk({
+      streams: [events],
+      messages: {
+        ses_1: [
+          {
+            id: "msg_1",
+            type: "assistant",
+            agent: "build",
+            content: [call],
+            time: { created: 1, completed: 2 },
+          } as never,
+        ],
+      },
+    })
+    spyOn(client.experimental.job, "list").mockImplementation(() =>
+      ok([{ kind: "codemode", id: "script", sessionID: "ses_1", status: "running", time: { started: 1_000 } }]),
+    )
+    const shell = {
+      id: "sh_1",
+      status: "running",
+      command: "gh pr checks 17 --watch",
+      metadata: { sessionID: "ses_1", callID: "wait" },
+      time: { started: 1_000 },
+    }
+    spyOn(client.shell, "list").mockImplementation(() => ok({ data: [shell] }) as never)
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: client,
+      sessionID: "ses_1",
+      thinking: () => false,
+      replay: true,
+      footer: ui.api,
+    })
+    expect(ui.events.findLast((event) => event.type === "stream.waiting")?.waits).toEqual([
+      { id: "script", text: "gh pr checks 17 --watch", started: 1_000 },
+    ])
     await transport.close()
   })
 

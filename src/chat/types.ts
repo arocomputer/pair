@@ -256,6 +256,18 @@ export type Activity = {
   thought?: { text: string; started?: number; ended?: number }
   looks: SessionMessageAssistantTool[]
   commands: CommandRun[]
+  /** What the agent waits for, on its own: nothing joins it. */
+  waits?: Wait[]
+}
+
+/** Something left running in the background that the agent waits for. */
+export type Wait = {
+  id: string
+  text: string
+  started: number
+  ended?: number
+  /** How it went wrong, in a word. */
+  failed?: string
 }
 
 /** A tool call that is still going, as the footer shows it. */
@@ -399,8 +411,9 @@ export type FooterEvent =
   | { type: "turn.send" }
   | { type: "turn.idle" }
   | {
+      /** A turn is over that began then. */
       type: "turn.duration"
-      duration: string
+      started: number
     }
   | {
       type: "stream.patch"
@@ -410,6 +423,11 @@ export type FooterEvent =
       type: "stream.tools"
       steps: LiveStep[]
       activity?: Activity
+    }
+  | {
+      /** What still runs in the background, also while a turn goes on. */
+      type: "stream.waiting"
+      waits: Wait[]
     }
   | {
       /** Reply text that stays out of the transcript until its step ends, or nothing. */

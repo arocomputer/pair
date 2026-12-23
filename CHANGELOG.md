@@ -29,6 +29,8 @@ Mini runs on its own
   code block and your last message.
 - Commands in a row share one line that names what they run. One that takes longer than five seconds, or fails, gets a
   line of its own with the end of its output, which follows along while it runs.
+- When the agent waits for something in the background, the chat says what and for how long, such as
+  `Waiting for gh pr checks 17 --watch · 4m 7s`. The line under the turn comes once that is over too.
 - Every changed file shows its diff as soon as the edit lands, also when a script made it, and a total comes last.
   When a script changes one file again and again, its later changes show as one diff at the end.
 - ctrl+o opens the last commands, thought or cut diff in full. It opens above the prompt, where tab goes to older ones,

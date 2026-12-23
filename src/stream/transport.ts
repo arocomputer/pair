@@ -11,6 +11,7 @@ import type {
   SessionMessageInfo,
   SessionMessageUser,
   SessionInboxInfo,
+  ShellInfo,
   ShellOutputOutput,
 } from "@opencode/client/promise"
 import { ClientError } from "@opencode/client/promise"
@@ -24,6 +25,7 @@ import { messagePrompt } from "../chat/session"
 import { createSubagentTracker, toolCommit } from "./subagent"
 import { editedTotal, liveStep, looksAround, scriptCalls } from "../chat/step"
 import { createHeld } from "./held"
+import { createWaiting } from "./waiting"
 import { createPace } from "./pace"
 import { normalizeTool } from "../chat/tool"
 import { isToolEvent, permissionTool, streamPartKey, toolFromEvent } from "./tool"
@@ -535,6 +537,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     state.rootActive = false
     write([], { phase: "idle", status })
     showLive()
+    showWaiting()
   }
 
   const write = (
@@ -614,6 +617,14 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     if (steps.length === 0 && !activity && !liveShown) return
     liveShown = steps.length > 0 || activity !== undefined
     input.footer.event({ type: "stream.tools", steps, activity })
+  }
+
+  const waiting = createWaiting(input.sessionID)
+  let shownWaits = waiting.list(false)
+  const showWaiting = (waits = waiting.list(!state.rootActive)) => {
+    if (input.footer.isClosed || Bun.deepEquals(waits, shownWaits)) return
+    shownWaits = waits
+    input.footer.event({ type: "stream.waiting", waits })
   }
 
   let syncedPending: string[] | undefined
@@ -779,6 +790,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
 
   const renderTool = (messageID: string, item: SessionMessageAssistantTool, render = true) => {
     const part = normalizeTool(item)
+    waiting.call(part)
     // Calls that nothing will show, now that tools are hidden, still hold back the text before them.
     if (!showTools()) rememberToolMessage(messageID)
     // Text held back before tools were turned on goes first.
@@ -835,7 +847,9 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     // A script that fails without a call failing, for a syntax error say, still says why.
     if (calls.length > 0 && (!failed || calls.some((call) => call.state.status === "error"))) return
     // Its calls have their own entries, so this one is about the script alone.
-    write([{ ...commit, part: { ...part, state: { ...part.state, metadata: { error: failed } } } }])
+    const jobID = part.state.metadata?.jobID
+    const metadata = { error: failed, ...(jobID === undefined ? {} : { jobID }) }
+    write([{ ...commit, part: { ...part, state: { ...part.state, metadata } } }])
   }
 
   const renderMessage = (message: SessionMessageInfo, render: boolean, writing = false) => {
@@ -1082,6 +1096,11 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
     return permissions.map((request) => permissionTool(request, state.toolSources))
   }
 
+  const shellStarted = (info: ShellInfo) => {
+    held.shellStarted(info)
+    waiting.shellStarted(info)
+  }
+
   // Reads the session, then applies and renders it.
   const hydrate = async (
     attempt: Attempt,
@@ -1092,7 +1111,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
   ) => {
     const client = attempt.client
     const options = { signal: attempt.signal }
-    const [projected, pending, permissions, forms, globals, active] = await Promise.all([
+    const [projected, pending, permissions, forms, globals, active, jobs] = await Promise.all([
       projectedMessages(client, attempt.signal),
       client.session.inbox.list({ sessionID: input.sessionID }, options),
       client.permission.list({ sessionID: input.sessionID }, options),
@@ -1106,8 +1125,11 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
           )
         : Promise.resolve(undefined),
       client.session.active(options),
+      // An experiment of OpenCode's, so the chat does without when it is gone.
+      client.experimental.job.list({ sessionID: input.sessionID, status: "running" }, options).catch(() => []),
     ])
     if (!current(attempt)) return
+    waiting.reset(jobs)
     state.pending = new Map(
       pending.flatMap((item) => {
         const prompt = pendingPrompt(item)
@@ -1133,10 +1155,10 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       : []
     state.rootActive = input.sessionID in active
     // Commands that started before Mini listened.
-    if (state.rootActive && held.hasCommands())
+    if ((state.rootActive && held.hasCommands()) || waiting.hasScripts())
       await client.shell
         .list({ location: input.location && { directory: input.location.directory } }, options)
-        .then((shells) => shells.data.forEach(held.shellStarted))
+        .then((shells) => shells.data.forEach(shellStarted))
         .catch(() => {})
     if (!current(attempt)) return
     syncBlockers()
@@ -1153,6 +1175,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       status: state.rootActive ? "assistant responding" : blockerStatus(state.view),
     })
     showLive()
+    showWaiting()
     if (!state.rootActive && !next.reconnect) await input.footer.idle()
     if (!current(attempt)) return
   }
@@ -1165,9 +1188,19 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
       void refreshCatalog(attempt)
       return
     }
-    if (event.type === "shell.created") return held.shellStarted(event.data.info)
+    if (event.type === "experimental.job.updated") {
+      const over = waiting.update(event.data.info)
+      if (over) write([over], undefined, true)
+      return showWaiting()
+    }
+    if (event.type === "shell.created") {
+      shellStarted(event.data.info)
+      return showWaiting()
+    }
     if (event.type === "shell.exited") {
       const { id, status, exit } = event.data
+      waiting.shellEnded(id, event.created)
+      showWaiting()
       const read = held.shellEnded(id, { ended: event.created, status, exit })
       pace.hold(Promise.race([read, wait(SHELL_LAST, controller.signal)]))
       return
@@ -1978,6 +2011,7 @@ export async function createTransport(input: StreamInput): Promise<Transport> {
         clearTimeout(liveTimer)
         held.unfollow()
         if (liveShown && !input.footer.isClosed) input.footer.event({ type: "stream.tools", steps: [] })
+        showWaiting([])
         state.quietText.clear()
         showHeld()
         state.closed = true

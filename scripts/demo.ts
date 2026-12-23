@@ -199,8 +199,10 @@ const WRITER: Step[][] = [
 ]
 
 const script = (code: string) => ({ name: "execute", args: { code } })
+const background = (code: string) => ({ name: "execute", args: { code, background: true } })
 
-// The same fix for `-m demo/coder`: scripts that read, change several files, run long and fail.
+// The same fix for `-m demo/coder`: scripts that read, change several files, run long and fail. Then two that it waits
+// for.
 const CODER: Step[][] = [
   [
     {
@@ -240,6 +242,20 @@ return lint.output`),
     {
       say: "Fixed. Titles are now cut between whole characters, so an emoji is either shown or left out.\n\n- `src/util/locale.ts` counts what a reader sees as one character\n- `src/mini/splash.ts` lets a title run to 60 characters\n- `test/util/locale.test.ts` is new and covers the emoji case\n\nThe tests pass. `bun run lint` fails because this repository has no `lint` script, which was so before the change. You may want to add one, or drop it from your notes: the types and the tests already cover what it would check here.",
     },
+  ],
+  [
+    {
+      say: "I'll check the types and run every test file on its own, both in the background.",
+      calls: [
+        background(`const types = await tools.shell({ command: "sleep 8; bun check" })
+return types.output`),
+        background(`const tests = await tools.shell({ command: 'for file in $(ls test/util/*.test.ts test/mini/*.test.ts | head -12); do bun test "$file" 2>&1 | tail -4; sleep 1; done' })
+return tests.output`),
+      ],
+    },
+    { say: "Both are running. I'll carry on as each one finishes." },
+    { say: "One is done. I'm waiting for the other." },
+    { say: "Both are done, each on the code as it is after the fix." },
   ],
 ]
 
