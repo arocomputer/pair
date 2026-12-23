@@ -17,6 +17,8 @@ Mini runs on its own
 ### New
 
 - Run `mini` on its own. It uses your installed OpenCode for models, logins and tools, and shares its chats and settings.
+- `mini doctor` shows what Mini uses on your computer and marks what is wrong, such as a typo in `cli.json`, a theme that
+  can't be used or a server that is behind. It changes nothing, and works when Mini doesn't start.
 - No OpenCode yet? Mini offers to install it. It works with OpenCode 2.0 and newer.
 - `/update` updates Mini and OpenCode together. The right end of the status line says which has a new version. You choose
   when to restart, and Mini comes back in the same chat with what you were typing.
@@ -76,6 +78,10 @@ Mini runs on its own
 - A pasted image shows as a bold `[Image 1]`, in the prompt and in your message, without its file name on a row below.
 - The `@` and `/` menus close when the cursor leaves the word they complete. Enter could replace the text in between.
 - A command that fails inside a script says so. OpenCode reports those as completed.
+- Mini starts when `cli.json` has a value it doesn't know, such as OpenCode's new Copy settings, and names the setting it
+  left out.
+- When `cli.json` isn't valid JSON, Mini says what is wrong and at which row. An empty file counts as no settings.
+- `@file#12` typed quickly mentions line 12. It could stop at line 1.
 - The prompt no longer drops a row just after Mini starts.
 - ctrl+c closes the agent menu, as it does the others.
 - A `!` command that fails prints its output in full rows. They could run together.

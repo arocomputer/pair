@@ -20,7 +20,7 @@ table. `test/` has the same folders, and [`test/rules.test.ts`](../test/rules.te
 | `stream/`     | Following a session on the server: prompts out, events in as transcript entries (`transport`), subagents, images, the commands and thoughts that wait to print together (`held`), the speed text appears at (`pace`), and joining streamed text with stored text (`fragment`)                          |
 | `footer/`     | The screen Mini owns (`footer`, `view`): the prompt, clicks on it (`click`), its menus (`command`, `menu`), and what replaces the prompt: permissions, forms, output, a subagent, find, the update box                     |
 | `runtime/`    | One run from start to exit (`runtime`): what the first frame needs (`boot`), the terminal's start and stop (`lifecycle`), and prompts one at a time (`queue`)                                      |
-| `cli/`        | The `mini` command: finding or starting OpenCode's server (`server`, `startup`), choosing the session (`target`, `open`), `cli.json` on disk (`config`), and updating both programs (`update`, `release`, `restart`) |
+| `cli/`        | The `mini` command: finding or starting OpenCode's server (`server`, `startup`), choosing the session (`target`, `open`), `cli.json` on disk (`config`), looking for problems (`doctor`), and updating both programs (`update`, `release`, `restart`) |
 | `cli.ts`      | The entry point: reads the flags and runs the rest                                                                                                                                                 |
 
 ## How a prompt goes

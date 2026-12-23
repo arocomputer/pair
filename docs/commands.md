@@ -4,6 +4,7 @@
 
 ```text
 mini [options]
+mini doctor                 look for problems, and change nothing
 
   -c, --continue            continue the last session
   -s, --session ID          continue a session, or create it with this ID
@@ -24,6 +25,28 @@ Text piped to `mini` becomes part of the first prompt.
 
 Without `--server` or `--standalone`, Mini uses the background service your `opencode` shares, and starts it if
 needed. Mini never stops or replaces a service that is already running.
+
+### `mini doctor`
+
+Shows what Mini uses on your computer, and marks what is wrong with it. It works when Mini itself doesn't start.
+
+```text
+┌  mini 0.1.0
+│
+│  OpenCode   2.6.7 · ~/.opencode/bin/opencode
+▲  Server     2.6.6 is running, and 2.6.7 is installed
+│             Restart it with: opencode service restart
+■  Settings   cli.json isn't valid JSON: comma expected
+│             ~/.config/opencode/cli.json:3:3
+│  Terminal   ghostty 1.2.3 · 120×40
+│
+└  1 problem, 1 warning
+```
+
+`■` keeps Mini from starting, and `▲` doesn't. With a `■` the command fails, so a script can check for it.
+
+It only looks: it doesn't start the server, change a file or go online. It leaves out passwords and the server's address,
+so you can paste it into a bug report.
 
 ## Slash commands
 
