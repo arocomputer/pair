@@ -61,6 +61,9 @@ Mini runs on its own
 
 ### Fixed
 
+- Mini starts when `cli.json` has a value it doesn't know, such as OpenCode's new Copy settings, and names the setting it
+  left out.
+- `@file#12` typed quickly mentions line 12. It could stop at line 1.
 - The prompt no longer drops a row just after Mini starts.
 - ctrl+c closes the agent menu, as it does the others.
 - A `!` command that fails prints its output in full rows. They could run together.

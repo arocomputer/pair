@@ -26,8 +26,8 @@ test("an update keeps comments and every setting it did not change", () =>
     const text = await readFile(file, "utf8")
     expect(text).toContain("// my theme")
     expect(text).toContain('"future": 1')
-    expect((await config.get()).mini?.replay).toBe(false)
-    expect((await config.get()).theme?.name).toBe("nord")
+    expect((await config.get()).info.mini?.replay).toBe(false)
+    expect((await config.get()).info.theme?.name).toBe("nord")
   }))
 
 test("a broken file is reported and left as it is", () =>
@@ -54,4 +54,26 @@ test("an update writes through a link and keeps it", () =>
     })
     expect((await lstat(file)).isSymbolicLink()).toBe(true)
     expect(JSON.parse(await readFile(`${file}.dotfiles`, "utf8"))).toEqual({ mini: { replay: false } })
+  }))
+
+test("a value Mini does not know is left out by name, and stays in the file", () =>
+  withConfig(
+    '{ "terminal": { "title": false, "copy": "telepathy" }, "mouse": 3, "keybinds": { "app.exit": [1, 2] } }',
+    async (file, config) => {
+      const { info, ignored } = await config.get()
+      expect(info.terminal).toEqual({ title: false })
+      expect(ignored.toSorted()).toEqual(["keybinds.app.exit", "mouse", "terminal.copy"])
+      await config.update((draft) => {
+        draft.mini = { replay: false }
+      })
+      expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({
+        terminal: { copy: "telepathy" },
+        mini: { replay: false },
+      })
+    },
+  ))
+
+test("the copy modes OpenCode has are known", () =>
+  withConfig('{ "terminal": { "copy": "both" } }', async (_, config) => {
+    expect(await config.get()).toEqual({ info: { terminal: { copy: "both" } }, ignored: [] })
   }))

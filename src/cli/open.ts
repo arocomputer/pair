@@ -26,6 +26,7 @@ export type Options = {
   config?: StartInput["config"]
   updater?: StartInput["updater"]
   restored?: StartInput["restored"]
+  warning?: StartInput["warning"]
   paths: { home: string; state: string; log: string }
 }
 
@@ -125,6 +126,7 @@ export async function openSession(input: Options) {
         config: input.config,
         updater: input.updater,
         restored: input.restored,
+        warning: input.warning,
       })
     })
   } catch (error) {

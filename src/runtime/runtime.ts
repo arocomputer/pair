@@ -45,6 +45,8 @@ type RuntimeInput = {
   updater?: Updater
   /** This Mini took over from one that restarted, which left the chat in the terminal. */
   restored?: { draft?: Prompt; notice?: string }
+  /** A line in the chat, below what is restored. */
+  warning?: string
 }
 
 export type StartInput = {
@@ -65,6 +67,8 @@ export type StartInput = {
   updater?: Updater
   /** This Mini took over from one that restarted, which left the chat in the terminal. */
   restored?: { draft?: Prompt; notice?: string }
+  /** A line in the chat, below what is restored. */
+  warning?: string
 }
 
 type StreamTransportModule = Pick<
@@ -404,6 +408,7 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<Restart
   const offRuntimeClose = footer.onClose(() => {
     runtimeController.abort()
   })
+  let warning = input.warning
   let clientGeneration = 0
   let clientController = new AbortController()
   let modelAttempt: AbortController | undefined
@@ -780,6 +785,8 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<Restart
         throw new Error("runtime closed")
       }
 
+      if (warning) footer.append({ kind: "system", source: "system", phase: "final", text: warning })
+      warning = undefined
       state.selectSubagent = (sessionID) => handle.selectSubagent(sessionID)
       return { mod, handle }
     })()
@@ -1011,6 +1018,7 @@ export async function startMini(input: StartInput, deps?: RuntimeDeps): Promise<
       config: input.config,
       updater: input.updater,
       restored: input.restored,
+      warning: input.warning,
       reconnect: input.reconnect,
       resolveSession: input.target,
       createSession: input.createSession,

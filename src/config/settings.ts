@@ -127,8 +127,9 @@ export const Info = Schema.Struct({
   terminal: Schema.optional(
     Schema.Struct({
       title: Schema.optional(Schema.Boolean).annotate({ description: "Update the terminal window title" }),
-      copy: Schema.optional(Schema.Literals(["manual", "select"])).annotate({
-        description: "Copy text manually or immediately after selecting it",
+      copy: Schema.optional(Schema.Literals(["manual", "select", "primary", "both"])).annotate({
+        description:
+          "Copy text manually, or on selection to the clipboard ('select'), the primary selection for middle-click paste ('primary'), or both",
       }),
     }),
   ).annotate({ description: "Terminal integration settings" }),

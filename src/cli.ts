@@ -58,7 +58,8 @@ async function main() {
 
   const paths = { ...Global.Path, config: process.env.OPENCODE_CONFIG_DIR ?? Global.Path.config }
   const config = openConfig(paths)
-  const settings = resolve(await config.get(), { terminalSuspend: process.platform !== "win32" })
+  const { info, ignored } = await config.get()
+  const settings = resolve(info, { terminalSuspend: process.platform !== "win32" })
   // Loads the interface while the server answers. `openSession` waits for it, and reports it if it fails.
   void import("./runtime/runtime").catch(() => {})
   const server = await connect({ url: values.server, standalone: values.standalone })
@@ -71,6 +72,8 @@ async function main() {
         draft: handoff.draft,
         notice: handoff.from === VERSION ? undefined : `updated to Mini ${VERSION}`,
       },
+      warning:
+        ignored.length > 0 ? `Ignored in cli.json, as Mini doesn't know the value: ${ignored.join(", ")}` : undefined,
       continue: values.continue,
       session: values.session,
       fork: values.fork,
