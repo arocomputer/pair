@@ -12,3 +12,13 @@ body:
     id: outcome
     attributes:
       label: What would a useful result look like?
+      description: The behavior or workflow you want, with an example if it helps.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other designs or workarounds you tried, if any.
+    validations:
+      required: false

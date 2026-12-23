@@ -1,0 +1,14 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "references": {
+    "opencode": {
+      "repository": "github.com/anomalyco/opencode",
+      "branch": "dev",
+      "description": "OpenCode upstream source; read UPSTREAM.md before porting from it",
+    },
+    "opencode-logs": {
+      "path": "~/.local/share/opencode/log",
+      "description": "OpenCode server logs on this machine",
+    },
+  },
+}
