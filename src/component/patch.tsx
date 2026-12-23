@@ -15,7 +15,7 @@ import {
 import type { JSX } from "@opentui/solid"
 import { useRenderer } from "@opentui/solid"
 import { batch, createMemo, createSignal, For, onCleanup, Show, splitProps } from "solid-js"
-import { splitAddedPatch, splitPatchHunks, type AddedPatchChunk } from "../base/diff"
+import { drawControls, splitAddedPatch, splitPatchHunks, type AddedPatchChunk } from "../base/diff"
 
 export interface PatchDiffRef {
   readonly hunks: () => readonly (DiffRenderable | BoxRenderable)[]
@@ -37,10 +37,11 @@ type Props = Omit<JSX.IntrinsicElements["diff"], "diff" | "lineNumberBg" | "ref"
 
 export function PatchDiff(props: Props) {
   const [local, diffProps] = splitProps(props, ["diff", "hunkFg", "lineNumberBg", "ref", "scroll", "gutterPadding"])
-  const hunks = createMemo(() => splitPatchHunks(local.diff))
+  const patch = createMemo(() => drawControls(local.diff))
+  const hunks = createMemo(() => splitPatchHunks(patch()))
   const chunks = createMemo(() => {
     if (!local.scroll) return
-    const result = splitAddedPatch(local.diff, VIRTUAL_CHUNK_LINES)
+    const result = splitAddedPatch(patch(), VIRTUAL_CHUNK_LINES)
     return result && lineCount(result) > VIRTUAL_MIN_LINES ? result : undefined
   })
   // Hunks, virtual chunks and split sides each have their own gutter; give them all one width so the code lines up.
@@ -48,7 +49,7 @@ export function PatchDiff(props: Props) {
     const items = chunks()
     const paddingLeft = 1 + (local.gutterPadding ?? 0)
     if (items) return { paddingLeft, minDigits: String(lineCount(items)).length }
-    const last = [...local.diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].flatMap((match) => [
+    const last = [...patch().matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].flatMap((match) => [
       Number(match[1]) + Number(match[2] ?? 1) - 1,
       Number(match[3]) + Number(match[4] ?? 1) - 1,
     ])

@@ -74,6 +74,8 @@ Mini runs on its own
 
 ### Fixed
 
+- A diff no longer ends in a blank row when the file has Windows line endings. Characters that can't be seen, such as a
+  carriage return, are drawn as signs.
 - A code block added in a diff no longer colours the removed rows beside it as code.
 - A pasted image shows as a bold `[Image 1]`, in the prompt and in your message, without its file name on a row below.
 - The `@` and `/` menus close when the cursor leaves the word they complete. Enter could replace the text in between.

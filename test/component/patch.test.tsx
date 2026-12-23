@@ -48,3 +48,36 @@ test("a code block that a change adds does not colour the rows it removes", asyn
     app.renderer.destroy()
   }
 })
+
+test("a carriage return adds no row, and characters that cannot be seen are drawn", async () => {
+  const rows = async (hunk: string) => {
+    function View() {
+      const style = SyntaxStyle.fromStyles({}, useRenderer().nativeScene)
+      return (
+        <PatchDiff
+          diff={`--- a.txt\n+++ a.txt\n${hunk}`}
+          view="unified"
+          syntaxStyle={style}
+          hunkFg="white"
+          lineNumberBg="transparent"
+        />
+      )
+    }
+    const app = await testRender(() => <View />, { width: 40, height: 8 })
+    try {
+      await app.renderOnce()
+      return app
+        .captureCharFrame()
+        .trimEnd()
+        .split("\n")
+        .map((row) => row.trim())
+    } finally {
+      app.renderer.destroy()
+    }
+  }
+  const last = "\n\\ No newline at end of file\n"
+  expect(await rows(`@@ -1,1 +1,1 @@\n-ls\r${last}+\x03${last}`)).toEqual(["1 - ls␍", "1 + ␃"])
+  // Every line of a Windows file ends in one.
+  expect(await rows("@@ -1,2 +1,2 @@\n a\r\n-b\r\n+c\r\n")).toEqual(["1   a", "2 - b", "2 + c"])
+  expect(await rows("@@ -1,2 +1,2 @@\n a\n-b\r\n+b\n")).toEqual(["1   a", "2 - b␍", "2 + b"])
+})

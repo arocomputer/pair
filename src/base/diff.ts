@@ -179,3 +179,20 @@ export function joinPatches(patches: string[]) {
       .join("")
   )
 }
+
+/**
+ * The patch with its invisible characters drawn: a carriage return as `␍`, ctrl+c as `␃`. OpenTUI starts a row at a
+ * carriage return, so one would add a row that is not in the file. In a file where every line ends in one, as Windows
+ * writes them, they say nothing and are left out.
+ */
+export function drawControls(patch: string) {
+  if (!/[\x00-\x08\x0b-\x1f\x7f]/.test(patch)) return patch
+  const rows = patch.slice(patch.search(/^@@/m)).split("\n")
+  // The end of the last line is its own character when no newline follows it.
+  const windows = !rows.some(
+    (row, index) => /^[ +-]/.test(row) && !row.endsWith("\r") && !rows[index + 1]?.startsWith("\\"),
+  )
+  return (windows ? patch.replace(/\r\n(?!\\)/g, "\n") : patch).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, (char) =>
+    char === "\x7f" ? "␡" : String.fromCharCode(0x2400 + char.charCodeAt(0)),
+  )
+}
