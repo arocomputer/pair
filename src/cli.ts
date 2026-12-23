@@ -14,6 +14,7 @@ import { resolve } from "./config/settings"
 const HELP = `mini ${VERSION}: a small, fast terminal interface for OpenCode
 
 Usage: mini [options]
+       mini doctor        look for problems, and change nothing
 
   -c, --continue            continue the last session
   -s, --session ID          continue a session, or create it with this ID
@@ -31,7 +32,9 @@ Usage: mini [options]
 `
 
 async function main() {
+  const doctor = process.argv[2] === "doctor"
   const { values } = parseArgs({
+    args: process.argv.slice(doctor ? 3 : 2),
     allowNegative: true,
     options: {
       continue: { type: "boolean", short: "c", default: false },
@@ -51,12 +54,17 @@ async function main() {
   })
   if (values.help) return void process.stdout.write(HELP)
   if (values.version) return void process.stdout.write(`${VERSION}\n`)
+  const paths = { ...Global.Path, config: process.env.OPENCODE_CONFIG_DIR ?? Global.Path.config }
+  if (doctor) {
+    if (process.argv.length > 3) throw new Error("mini doctor takes no options")
+    if (!(await (await import("./cli/doctor")).doctor(paths))) process.exitCode = 1
+    return
+  }
   const handoff = takeHandoff()
   requireTerminal()
   const limit = values["replay-limit"]
   if (limit !== undefined && !/^[1-9]\d*$/.test(limit)) throw new Error("--replay-limit must be a whole number above 0")
 
-  const paths = { ...Global.Path, config: process.env.OPENCODE_CONFIG_DIR ?? Global.Path.config }
   const config = openConfig(paths)
   const { info, ignored } = await config.get()
   const settings = resolve(info, { terminalSuspend: process.platform !== "win32" })

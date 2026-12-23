@@ -15,7 +15,12 @@ export async function discoverThemes(directories: string[]) {
       .map((entry) => path.join(themeDirectory, entry.name))
       .sort()
     for (const file of files) {
-      result[path.basename(file, ".json")] = JSON.parse(await readFile(file, "utf8")) as unknown
+      const text = await readFile(file, "utf8")
+      try {
+        result[path.basename(file, ".json")] = JSON.parse(text) as unknown
+      } catch (cause) {
+        throw new Error(`a theme file isn't valid JSON\n${file}`, { cause })
+      }
     }
   }
   return result
