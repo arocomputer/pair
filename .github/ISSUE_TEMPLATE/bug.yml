@@ -19,12 +19,12 @@ body:
       label: Expected and actual result
     validations:
       required: true
-  - type: input
-    id: versions
+  - type: textarea
+    id: doctor
     attributes:
-      label: Versions and terminal
-      description: The output of `mini --version` and `opencode --version`, and your terminal.
-      placeholder: mini 0.1.0, opencode 2.6.6, Ghostty in tmux
+      label: Output of `mini doctor`
+      description: It has your versions and terminal, and no passwords.
+      render: text
     validations:
       required: true
   - type: dropdown

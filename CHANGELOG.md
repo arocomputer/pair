@@ -17,6 +17,8 @@ Mini runs on its own
 ### New
 
 - Run `mini` on its own. It uses your installed OpenCode for models, logins and tools, and shares its chats and settings.
+- `mini doctor` shows what Mini uses on your computer and marks what is wrong, such as a typo in `cli.json`, a theme that
+  can't be used or a server that is behind. It changes nothing, and works when Mini doesn't start.
 - No OpenCode yet? Mini offers to install it. It works with OpenCode 2.0 and newer.
 - `/update` updates Mini and OpenCode together. The right end of the status line says which has a new version. You choose
   when to restart, and Mini comes back in the same chat with what you were typing.
