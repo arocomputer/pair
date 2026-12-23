@@ -16,7 +16,6 @@ import {
   createSignal,
   on,
   onCleanup,
-  untrack,
   type Accessor,
   type JSX,
 } from "solid-js"
@@ -501,18 +500,6 @@ export function TranscriptView(props: {
     ],
   }))
 
-  // Scrolled up, what arrives is out of sight, and the chat would only seem to have gone quiet.
-  const failed = () =>
-    props.transcript
-      .items()
-      .findLast((item) => !item.summary)
-      ?.commit().kind === "error"
-  // The last entry when it stopped following the end.
-  const seen = createMemo<number | undefined>((id) =>
-    mode().follow ? undefined : (id ?? untrack(props.transcript.items).at(-1)?.id),
-  )
-  const news = () => (props.transcript.items().at(-1)?.id ?? 0) > (seen() ?? 0)
-
   const entry = (item: Item) => (
     <box
       width="100%"
@@ -617,40 +604,27 @@ export function TranscriptView(props: {
           <For each={view().below}>{entry}</For>
           <Show when={view().end}>{tail()}</Show>
         </box>
-        <Below
-          theme={props.theme}
-          mono={props.mono}
-          failed={failed()}
-          news={news()}
-          onClick={props.mouse ? end : undefined}
-        />
+        <Below theme={props.theme} mono={props.mono} onClick={props.mouse ? end : undefined} />
       </Show>
     </box>
   )
 }
 
-/** The corner that says there is more below, something new since you scrolled up, or an error. A click goes there. */
-function Below(props: {
-  theme: Accessor<MiniTheme>
-  mono: boolean
-  failed: boolean
-  news: boolean
-  onClick?: () => void
-}) {
+/** The corner that says there is new content below. A click goes there. */
+function Below(props: { theme: Accessor<MiniTheme>; mono: boolean; onClick?: () => void }) {
   const [lit, setLit] = createSignal(false)
   // As in `ActivityView`: letting go of the same character is a click, and a drag that ends here is not.
   let pressed: { x: number; y: number } | undefined
-  const color = () => {
-    if (lit()) return props.theme().block.text
-    if (props.failed) return props.theme().entry.error.body
-    return props.news ? props.theme().block.text : props.theme().block.muted
-  }
+  const color = () => (lit() ? props.theme().block.text : props.theme().block.muted)
   return (
     <box
       position="absolute"
-      right={0}
+      left={0}
       bottom={0}
-      paddingLeft={1}
+      width="100%"
+      height={1}
+      flexDirection="row"
+      justifyContent="flex-end"
       backgroundColor={props.theme().background}
       onMouseOver={() => setLit(!!props.onClick)}
       onMouseOut={() => setLit(false)}
@@ -663,7 +637,7 @@ function Below(props: {
       }}
     >
       <text fg={color()} wrapMode="none">
-        {`${props.mono ? "v" : "↓"} ${props.failed ? "error" : props.news ? "new messages" : "more"} below`}
+        {`${props.mono ? "v" : "↓"} new below`}
       </text>
     </box>
   )

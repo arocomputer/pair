@@ -117,35 +117,41 @@ test("scrolled up, what is on screen stays put while new entries arrive, and the
     await app.mockMouse.scroll(5, 5, "up")
     const scrolled = await app.frame()
     expect(scrolled).not.toContain("message 29")
-    expect(scrolled).toContain("more below")
+    expect(scrolled).toContain("↓ new below")
     chat.append(user("message 30"))
-    // Only the corner changes, to say so.
     const corner = /↓ .* below/
     const later = await app.frame()
-    expect(later).toContain("↓ new messages below")
+    expect(later).toContain("↓ new below")
     expect(app.rows(later.replace(corner, ""))).toEqual(app.rows(scrolled.replace(corner, "")))
     app.mockInput.pressKey("END", { ctrl: true })
     const end = app.rows(await app.frame())
     expect(end.at(-1)).toContain("message 30")
-    expect(end.join("\n")).not.toContain("more below")
+    expect(end.join("\n")).not.toContain("new below")
   } finally {
     app.renderer.destroy()
   }
 })
 
-test("scrolled up, a turn that ends on an error says so below", async () => {
+test("scrolled up, the corner stays new below when an error or a message arrives", async () => {
   const chat = transcript()
   for (let index = 0; index < 30; index += 1) chat.append(user(`message ${index}`))
   const app = await view(chat, { width: 40, height: 10 })
+  const color = () =>
+    app
+      .captureSpans()
+      .lines.flatMap((line) => line.spans)
+      .find((span) => span.text.includes("new below"))
+      ?.fg.toInts()
   try {
     await app.frame()
     await app.mockMouse.scroll(5, 5, "up")
     await app.mockMouse.scroll(5, 5, "up")
-    expect(await app.frame()).toContain("more below")
+    expect(await app.frame()).toContain("↓ new below")
     chat.append({ kind: "error", source: "system", text: "The provider failed", phase: "start" })
-    expect(await app.frame()).toContain("error below")
+    expect(await app.frame()).toContain("↓ new below")
+    expect(color()).toEqual((THEME_DARK.block.muted as RGBA).toInts())
     chat.append(user("go on"))
-    expect(await app.frame()).toContain("new messages below")
+    expect(await app.frame()).toContain("↓ new below")
   } finally {
     app.renderer.destroy()
   }
@@ -185,19 +191,21 @@ test("a reply after a tall command leaves no blank rows between it and the promp
   }
 })
 
-test("a click on the corner that says there is more below goes to the end", async () => {
+test("a click on the corner that says new below goes to the end", async () => {
   const chat = transcript()
   for (let index = 0; index < 30; index += 1) chat.append(user(`message ${index}`))
   const app = await view(chat, { width: 40, height: 10 }, { mouse: true })
   const color = () => {
     const spans = app.captureSpans().lines.flatMap((line) => line.spans)
-    return spans.find((span) => span.text.includes("more below"))?.fg.toInts()
+    return spans.find((span) => span.text.includes("new below"))?.fg.toInts()
   }
   try {
     await app.frame()
     await app.mockMouse.scroll(5, 5, "up")
     await app.mockMouse.scroll(5, 5, "up")
-    await app.frame()
+    const scrolled = await app.frame()
+    // The corner covers the whole line, so no message shows beside it.
+    expect(app.rows(scrolled).at(-1)).toMatch(/^\s+↓ new below$/)
     expect(color()).toEqual((THEME_DARK.block.muted as RGBA).toInts())
     await app.mockMouse.moveTo(35, 9)
     await app.frame()

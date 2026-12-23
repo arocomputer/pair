@@ -648,7 +648,7 @@ test.each(["bottom", "keep"] as const)(
       for (let index = 0; index < 60; index += 1) say(`line ${index}`)
       await screen(app)
       app.mockInput.pressKey("\x1b[5~")
-      expect(await screen(app)).toContain("more below")
+      expect(await screen(app)).toContain("new below")
 
       await app.mockInput.typeText("hello")
       app.mockInput.pressEnter()

@@ -41,9 +41,9 @@ Mini runs on its own
   which scrolls, selects and searches it as it does everything else.
 - In full screen, `/new` starts with an empty screen.
 - In full screen, the wheel, PageUp and PageDown scroll the chat, ctrl+home and ctrl+end go to its start and end, and
-  new replies leave you where you are while you read further up. A click on `↓ more below` goes to the end, and so
-  does sending a prompt, unless OpenCode's `submit_scroll` setting is `keep`. When you quit, the chat stays in the
-  terminal.
+  new replies leave you where you are while you read further up. The corner says `↓ new below`, and a click on it
+  goes to the end, and so does sending a prompt, unless OpenCode's `submit_scroll` setting is `keep`. When you quit,
+  the chat stays in the terminal.
 - In full screen, dragging over the chat copies what you selected, shown in your terminal's own highlight colour if it
   tells programs what that is, and ctrl+x f finds text in it. OpenCode's `mouse: false` setting leaves the mouse to the
   terminal.
@@ -80,7 +80,7 @@ Mini runs on its own
 - When the model's provider turns a request away, Mini says why and counts down to the next try. If the turn ends there,
   it says what happened, the reason and what to do next: when a limit resets, or where to sign in again. A turn that
   fails before the model answers says so too, also when you open the chat again.
-- While you read further up, the corner says when new messages or an error are below.
+- While you read further up, the corner covers the last line and says `↓ new below`.
 - A short reply after a long thought no longer leaves empty rows above the prompt that go away when the turn ends.
 - A subagent's chat has a blank row between commands that show their output.
 - The cursor has your terminal's own shape and colour in every field, unless `cli.json` sets it. In a terminal that
