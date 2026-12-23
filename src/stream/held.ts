@@ -55,6 +55,8 @@ export function createHeld(input: {
   let group: Group | undefined
   // The thoughts that are over, or that do not print as one row.
   const thoughts = new Set<string>()
+  // When each thought began, as it may be held only later.
+  const begun = new Map<string, number>()
   const shells = new Map<string, Shell>()
 
   // OpenCode names the call that started a process, but a script has one call for all of its commands, so those are told
@@ -103,19 +105,24 @@ export function createHeld(input: {
       const shell = shellOf(key, run)
       if (shell) shells.delete(shell.id)
     }
-    const { id, messageID } = group
+    const { messageID } = group
     group = undefined
-    return {
-      kind: "tool",
-      source: "tool",
-      text: "",
-      phase: "final",
-      messageID,
-      partID: `activity:${id}`,
-      activity,
-      toolState: "completed",
-    }
+    return entry(messageID, activity)
   }
+
+  const entry = (messageID: string, activity: Activity): StreamCommit => ({
+    kind: "tool",
+    source: "tool",
+    text: "",
+    phase: "final",
+    messageID,
+    partID: `activity:${activity.id}`,
+    activity,
+    toolState: "completed",
+  })
+
+  const running = () =>
+    !!group && [...group.runs.values()].some((run) => run.call.state.status === "running" && !run.left)
 
   /** The held activity, or a new one below it when `joins` says it can't go on. */
   const hold = (messageID: string, id: string, joins: (group: Group) => boolean): Group => {
@@ -162,7 +169,7 @@ export function createHeld(input: {
     activity: (looking: SessionMessageAssistantTool[]) => group && activityOf(group, looking),
     hasCommands: () => !!group && group.runs.size > 0,
     /** Whether a command still runs. Nothing but the end of the turn may end the activity then. */
-    running: () => !!group && [...group.runs.values()].some((run) => run.call.state.status === "running" && !run.left),
+    running,
 
     /** Leaves a thought out from now on, also if the settings change meanwhile. */
     skipThought: (messageID: string, partID: string) => void thoughts.add(streamPartKey(messageID, partID)),
@@ -170,9 +177,27 @@ export function createHeld(input: {
     think(messageID: string, partID: string, text: string, time: { started?: number; ended?: number }) {
       const key = streamPartKey(messageID, partID)
       if (thoughts.has(key)) return false
+      const started = begun.get(key) ?? time.started
+      if (started !== undefined) begun.set(key, started)
+      // A command that still runs has to say how it ended, so the thought prints above it, once it is over.
+      if (running()) {
+        if (time.ended === undefined) return false
+        thoughts.add(key)
+        const thought = { text, started, ended: time.ended }
+        input.print(
+          entry(messageID, {
+            id: `${messageID}:${partID}`,
+            directory: input.directory,
+            thought,
+            looks: [],
+            commands: [],
+          }),
+        )
+        return false
+      }
       // Thoughts in a row read as one.
       const group = hold(messageID, partID, (group) => !!group.thought && group.looks.size === 0)
-      group.thought ??= { parts: new Map(), started: time.started }
+      group.thought ??= { parts: new Map(), started }
       group.thought.parts.set(key, text)
       group.thought.ended = time.ended
       if (time.ended !== undefined) thoughts.add(key)

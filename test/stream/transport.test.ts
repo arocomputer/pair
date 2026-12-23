@@ -2711,6 +2711,42 @@ describe("V2 mini transport", () => {
     ).toEqual(["image", "script", [["bun test", "failed", "2 fail"]]])
   })
 
+  test("a thought while a command runs goes above its entry, which still says how it ended", async () => {
+    const events = feed()
+    events.push(connected())
+    const ui = footer()
+    const transport = await createTransport({
+      sdk: sdk({ streams: [events] }),
+      sessionID: "ses_1",
+      thinking: () => true,
+      footer: ui.api,
+    })
+    const push = (type: string, created: number, extra: object) =>
+      events.push({
+        id: `evt_${type}`,
+        created,
+        type,
+        durable: durable("ses_1", created),
+        data: { sessionID: "ses_1", assistantMessageID: "msg_tools", ...extra },
+      } as StreamEvent)
+    toolEvents(events, "test", "shell", { command: "bun test" }, "running")
+    push("session.reasoning.started", 4000, { ordinal: 0 })
+    push("session.reasoning.delta", 5000, { ordinal: 0, delta: "why" })
+    push("session.reasoning.ended", 9000, { ordinal: 0, text: "why" })
+    push("session.tool.failed", 9500, {
+      id: "test",
+      executed: true,
+      metadata: {},
+      error: { type: "unknown", message: "2 fail" },
+    })
+    await Bun.sleep(0)
+    await transport.close()
+
+    expect(ui.commits.map((item) => item.activity)).toMatchObject([
+      { thought: { text: "why", started: 4000, ended: 9000 }, commands: [] },
+      { commands: [{ command: "bun test", status: "failed", output: "2 fail" }] },
+    ])
+  })
   test("a script's commands and changes print as if the model made each call, with how its processes ended", async () => {
     const events = feed()
     events.push(connected())
