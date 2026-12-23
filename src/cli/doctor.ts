@@ -88,10 +88,9 @@ function checkOpenCode(): { check: Check; version?: string } {
 /** Looks at the background service that `opencode` shares. `file` is where that service registers itself. */
 export async function checkServer(installed?: string, file = fallback()): Promise<Check> {
   const name = "Server"
-  const service: { pid: number; version?: string } | undefined = await readFile(file, "utf8").then(
-    JSON.parse,
-    () => undefined,
-  )
+  const service: { pid: number; version?: string } | undefined = await readFile(file, "utf8")
+    .then(JSON.parse)
+    .catch(() => undefined)
   if (!service || !alive(service.pid)) return { name, found: "not running · Mini starts it" }
   const more = "Restart it with: opencode service restart"
   if (!(await Service.discover({ file }))) return { name, found: "doesn't answer", trouble: "warning", more }

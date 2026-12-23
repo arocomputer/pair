@@ -86,11 +86,17 @@ test("a server is fine when it isn't running, and not when it is another version
   const service = (pid: number, url = server.url.href) => JSON.stringify({ version: "2.6.6", pid, url })
   try {
     await withFolder(
-      { up: service(process.pid), gone: service(2 ** 30), silent: service(process.pid, "http://127.0.0.1:1") },
+      {
+        up: service(process.pid),
+        torn: "{",
+        gone: service(2 ** 30),
+        silent: service(process.pid, "http://127.0.0.1:1"),
+      },
       async (folder) => {
         const check = (name: string) => checkServer("2.6.7", path.join(folder, name))
         expect(await check("none")).toEqual({ name: "Server", found: "not running · Mini starts it" })
         expect(await check("gone")).toEqual({ name: "Server", found: "not running · Mini starts it" })
+        expect(await check("torn")).toEqual({ name: "Server", found: "not running · Mini starts it" })
         expect(await check("silent")).toMatchObject({ found: "doesn't answer", trouble: "warning" })
         expect(await check("up")).toMatchObject({
           found: "2.6.6 is running, and 2.6.7 is installed",
