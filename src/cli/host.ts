@@ -6,7 +6,7 @@ import path from "node:path"
 import { ReadStream } from "node:tty"
 import { VERSION } from "./version"
 
-export const NO_TERMINAL = "mini requires a controlling terminal for input"
+export const NO_TERMINAL = "Mini needs a terminal to type in"
 
 export type Stdin = {
   stdin: NodeJS.ReadStream

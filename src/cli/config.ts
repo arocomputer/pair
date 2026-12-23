@@ -2,7 +2,7 @@
 import { Flock } from "@opencode/util/flock"
 import { Result, Schema, SchemaIssue } from "effect"
 import { produce, type Draft } from "immer"
-import { applyEdits, modify, parse, type ParseError } from "jsonc-parser"
+import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser"
 import { mkdir, readFile, realpath, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Config } from "../config/settings"
@@ -62,16 +62,26 @@ type Read = { info: Info; ignored: string[] }
  */
 function parseInfo(text: string, file: string): Read {
   const errors: ParseError[] = []
-  const settings: unknown = parse(text, errors, { allowTrailingComma: true })
+  // An empty file has no settings, as no file has none.
+  const settings: unknown = parse(text, errors, { allowTrailingComma: true, allowEmptyContent: true }) ?? {}
+  if (errors[0]) throw new Error(`cli.json isn't valid JSON: ${place(text, file, errors[0])}`)
   const ignored: string[] = []
-  while (errors.length === 0) {
+  while (true) {
     const read = decode(settings)
     if (Result.isSuccess(read)) return { info: read.success, ignored }
     const left = leaveOut(settings, issues(read.failure.issue).issues[0]?.path ?? [])
-    if (!left) break
+    if (!left) throw new Error(`cli.json needs its settings in { }\n${file}`)
     ignored.push(left)
   }
-  throw new Error(`Invalid settings in ${file}`)
+}
+
+/** What the parser stumbled over, and below it the file with the row and column, which many terminals open. */
+function place(text: string, file: string, error: ParseError) {
+  const said = printParseErrorCode(error.error)
+    .replace(/(?!^)([A-Z])/g, " $1")
+    .toLowerCase()
+  const rows = text.slice(0, error.offset).split("\n")
+  return `${said}\n${file}:${rows.length}:${rows.at(-1)!.length + 1}`
 }
 
 /** Removes the setting at `path`, or the one around it when that is part of a list or not there. Returns its name. */

@@ -5,7 +5,7 @@ it). Themes and key bindings in that file apply to both programs. When Mini save
 and keeps your comments.
 
 If the file has a value Mini doesn't know, from a newer OpenCode or a typo, Mini uses the default for that setting and
-names it in the chat.
+names it in the chat. If the file isn't valid JSON, Mini doesn't start, and says which row to look at.
 
 ## How much the chat shows
 

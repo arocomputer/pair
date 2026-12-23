@@ -63,6 +63,7 @@ Mini runs on its own
 
 - Mini starts when `cli.json` has a value it doesn't know, such as OpenCode's new Copy settings, and names the setting it
   left out.
+- When `cli.json` isn't valid JSON, Mini says what is wrong and at which row. An empty file counts as no settings.
 - `@file#12` typed quickly mentions line 12. It could stop at line 1.
 - The prompt no longer drops a row just after Mini starts.
 - ctrl+c closes the agent menu, as it does the others.

@@ -3,7 +3,7 @@
 import { Global } from "@opencode/util/global"
 import { parseArgs } from "node:util"
 import { openConfig } from "./cli/config"
-import { errorMessage } from "./base/error"
+import { fail } from "./cli/fail"
 import { openSession, requireTerminal } from "./cli/open"
 import { connect } from "./cli/server"
 import { createUpdater } from "./cli/update"
@@ -108,10 +108,4 @@ async function main() {
 // The terminal closed. OpenTUI handles this signal by cleaning up without exiting, which left Mini running unseen.
 process.once("SIGHUP", () => process.exit(129))
 
-await main().then(
-  () => process.exit(),
-  (error) => {
-    process.stderr.write(`mini: ${errorMessage(error)}\n`)
-    process.exit(1)
-  },
-)
+await main().then(() => process.exit(), fail)

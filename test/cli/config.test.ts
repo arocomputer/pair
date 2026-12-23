@@ -30,13 +30,20 @@ test("an update keeps comments and every setting it did not change", () =>
     expect((await config.get()).info.theme?.name).toBe("nord")
   }))
 
-test("a broken file is reported and left as it is", () =>
-  withConfig('{ "theme": ', async (file, config) => {
-    await expect(config.get()).rejects.toThrow("Invalid settings")
-    await expect(config.update(() => {})).rejects.toThrow("Invalid settings")
-    expect(await readFile(file, "utf8")).toBe('{ "theme": ')
+test("a broken file says what is wrong and where, and is left as it is", () =>
+  withConfig('{\n  "mouse": true\n  "theme": {}\n}', async (file, config) => {
+    const said = `cli.json isn't valid JSON: comma expected\n${file}:3:3`
+    await expect(config.get()).rejects.toThrow(said)
+    await expect(config.update(() => {})).rejects.toThrow(said)
+    expect(await readFile(file, "utf8")).toContain("true\n")
   }))
 
+test("an empty file has no settings, and can be given some", () =>
+  withConfig("", async (_, config) => {
+    expect(await config.get()).toEqual({ info: {}, ignored: [] })
+    expect((await config.update((draft) => void (draft.mouse = false))).mouse).toBe(false)
+    expect((await config.get()).info).toEqual({ mouse: false })
+  }))
 test("an update creates the file when there is none", () =>
   withConfig(undefined, async (file, config) => {
     await config.update((draft) => {
