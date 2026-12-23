@@ -22,6 +22,7 @@ import type {
   PendingPermission,
   StreamCommit,
 } from "../chat/types"
+import { failureCommit } from "../chat/failure"
 import { canonicalToolName, normalizeTool } from "../chat/tool"
 import { isRecord } from "../base/record"
 
@@ -327,13 +328,8 @@ export function createSubagentTracker(input: SubagentTrackerInput): SubagentTrac
         childTool(child, item, message.id)
       }
       if (message.error) {
-        setFrame(child, `error:${message.id}`, {
-          kind: "error",
-          source: "system",
-          text: message.error.message,
-          phase: "start",
-          messageID: message.id,
-        })
+        const at = message.time.completed ?? message.time.created
+        setFrame(child, `error:${message.id}`, failureCommit(message.id, message.error, { at }))
       }
     }
   }
@@ -731,13 +727,8 @@ export function createSubagentTracker(input: SubagentTrackerInput): SubagentTrac
     }
     if (event.type === "session.step.ended") return
     if (event.type === "session.step.failed") {
-      setFrame(child, `error:${event.data.assistantMessageID}`, {
-        kind: "error",
-        source: "system",
-        text: event.data.error.message,
-        phase: "start",
-        messageID: event.data.assistantMessageID,
-      })
+      const messageID = event.data.assistantMessageID
+      setFrame(child, `error:${messageID}`, failureCommit(messageID, event.data.error, { at: event.created }))
       touch(child, event.created)
       notifyDetail(child)
       return

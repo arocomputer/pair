@@ -53,6 +53,16 @@ export const Plugin = Schema.Union([
 ])
 
 export const DiffSource = Schema.Union([Vcs.Mode, Schema.Literal("turn")])
+export const CopyMode = Schema.Literals(["manual", "select", "primary", "both"])
+export type CopyMode = Schema.Schema.Type<typeof CopyMode>
+
+/** What selecting text copies it to. As in OpenCode, on Linux that is also what a middle click pastes. */
+export function copyMode(config: Pick<Info, "terminal">): CopyMode {
+  if (config.terminal?.copy) return config.terminal.copy
+  if (process.platform === "win32") return "manual"
+  return process.platform === "linux" ? "both" : "select"
+}
+
 export const Cursor = Schema.Struct({
   style: Schema.optional(Schema.Literals(["block", "underline", "line", "default"])).annotate({
     description: "Cursor shape. Use 'default' to preserve the terminal setting",
@@ -127,7 +137,7 @@ export const Info = Schema.Struct({
   terminal: Schema.optional(
     Schema.Struct({
       title: Schema.optional(Schema.Boolean).annotate({ description: "Update the terminal window title" }),
-      copy: Schema.optional(Schema.Literals(["manual", "select", "primary", "both"])).annotate({
+      copy: Schema.optional(CopyMode).annotate({
         description:
           "Copy text manually, or on selection to the clipboard ('select'), the primary selection for middle-click paste ('primary'), or both",
       }),
@@ -324,7 +334,8 @@ export function resolve(
     leader: { timeout: input.leader?.timeout ?? 2000 },
     mouse: input.mouse ?? true,
     cursor: {
-      style: input.cursor?.style ?? "block",
+      // OpenCode's default is a block. Mini leaves the cursor as the terminal has it unless you ask for another.
+      style: input.cursor?.style ?? (input.cursor?.blinking === undefined ? "default" : "block"),
       blinking: input.cursor?.blinking ?? true,
     },
     session: {

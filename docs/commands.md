@@ -86,6 +86,7 @@ These are the defaults. They come from OpenCode's `cli.json`, so a key you chang
 | ctrl+f, in the model menu | Make a model a favorite, or no longer one                         |
 | ctrl+l                  | Clear the screen                                                    |
 | ctrl+c, ctrl+d          | Close Mini                                                          |
+| ctrl+z                  | Go back to the shell. `fg` returns to Mini                          |
 
 In [full screen](settings.md#where-the-chat-goes), the default, Mini scrolls the chat itself, so it has these too:
 
@@ -95,7 +96,10 @@ In [full screen](settings.md#where-the-chat-goes), the default, Mini scrolls the
 | ctrl+home, ctrl+end     | Go to the chat's start or end                                       |
 | ctrl+x f                | Find text in the chat. enter steps to older matches                 |
 
-Dragging over the chat copies what you select. Set `"mouse": false` in `cli.json` to leave the mouse to your terminal.
+Dragging over the chat copies what you select. While text is selected, esc and ctrl+c only drop the selection. A click
+opens a link, and a click on `↓ more below` goes to the end. It turns into
+`↓ new messages below` when something arrives while you read further up. Set `"mouse": false` in
+`cli.json` to leave the mouse to your terminal.
 
 Click in the prompt to move the cursor there. Outside full screen this works in Ghostty and kitty, whose wheel and text
 selection stay as they are. In kitty, click on the cursor's row or below it.

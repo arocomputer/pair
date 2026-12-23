@@ -1,12 +1,15 @@
 // Decide how one transcript entry prints: as plain text, code, Markdown or a structured tool result.
 import { toolEntryBody } from "../chat/step"
-import { monoPrefix, monoToolText } from "../chat/mono"
+import { monoPrefix, monoText, monoToolText } from "../chat/mono"
 import type { EntryBody, ScrollbackOptions, StreamCommit } from "../chat/types"
 
 export type EntryFlags = {
   startOnNewLine: boolean
   trailingNewline: boolean
 }
+
+/** What an error starts with. Its first line says what went wrong, and the rest why and what to do about it. */
+export const ERROR = "Error:"
 
 const NOTHING: EntryBody = {
   type: "none",
@@ -56,9 +59,9 @@ function userBody(raw: string): EntryBody {
 }
 
 // Rendered reasoning is native Markdown, as answers are; source reasoning is highlighted Markdown source.
-function reasoningBody(raw: string, mono: boolean, rendered: boolean): EntryBody {
+function reasoningBody(raw: string, rendered: boolean): EntryBody {
   const clean = raw.replace(/\[REDACTED\]/g, "")
-  if (!clean) {
+  if (!clean || (clean !== raw && clean.trim() === "Thinking:")) {
     return NOTHING
   }
 
@@ -67,11 +70,10 @@ function reasoningBody(raw: string, mono: boolean, rendered: boolean): EntryBody
   const mark = "Thinking:"
   const styled = (content: string) => (rendered ? markdownBody(content) : codeBody(content, "markdown"))
   if (body.startsWith(mark)) {
-    if (mono) return textBody(`${lead}${mark} ${body.slice(mark.length).trimStart()}`)
     return styled(`${lead}_Thinking:_ ${body.slice(mark.length).trimStart()}`)
   }
 
-  return mono ? textBody(clean) : styled(clean)
+  return styled(clean)
 }
 
 function systemBody(raw: string, phase: StreamCommit["phase"]): EntryBody {
@@ -198,7 +200,12 @@ export function entryBody(commit: StreamCommit, options?: ScrollbackOptions): En
       return commit.interrupted ? textBody("reasoning interrupted") : NOTHING
     }
 
-    return reasoningBody(raw, mono, options?.markdown !== "source")
+    return reasoningBody(raw, options?.markdown !== "source")
+  }
+
+  if (commit.kind === "error") {
+    const said = raw.trim().replace(/^error:\s*/i, "")
+    return textBody(said && `${ERROR} ${mono ? monoText(said) : said}`)
   }
 
   const body = systemBody(raw, commit.phase)

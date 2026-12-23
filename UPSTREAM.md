@@ -21,6 +21,14 @@ Ported later, from `97df9afd65eb2dce85f3ebb666d13addb7cf764b`:
 | `src/chat/update.ts`          | `packages/tui/src/context/update-notification.tsx`              |
 | `src/chat/copy.ts`            | `packages/tui/src/routes/session/index.tsx` (`messages.copy`)   |
 
+And from `fafe77b58fc43a6cc8ba4e97e3327ebd47ce5c61`:
+
+| Here                          | There                                                           |
+| ----------------------------- | --------------------------------------------------------------- |
+| `src/chat/failure.ts`         | `packages/tui/src/{component/usage.tsx,util/usage-limits.ts}`   |
+| `src/theme/parsers.ts`        | `packages/tui/src/parsers-config.ts`                            |
+| `src/footer/selection.ts`     | `packages/tui/src/{util/selection.ts,ui/link.tsx}`              |
+
 Since then Mini has its own names, and the code it never ran is gone. Their patches no longer apply, so read what changed
 and bring over what Mini needs by hand. Their changes up to `fc932c8cc17b4fe9120c5d5fa2b24de9ec6b6f06` have been read, so start there:
 

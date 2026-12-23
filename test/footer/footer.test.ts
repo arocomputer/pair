@@ -5,7 +5,7 @@ import path from "node:path"
 import { Writable } from "node:stream"
 import { coalesceProgressCommit, resolveAgent, Footer } from "../../src/footer/footer"
 import { resolveSettings } from "../../src/runtime/boot"
-import { THEME_DARK, THEME_LIGHT, THEME_MONO } from "../../src/chat/theme"
+import { THEME_DARK, THEME_LIGHT, THEME_MONO, type MiniTheme } from "../../src/chat/theme"
 import type { SettingChange, Settings, Agent, MiniConfig, StreamCommit } from "../../src/chat/types"
 import { testConfig } from "../fixture/config"
 import { tmpdir } from "../fixture/folder"
@@ -66,7 +66,7 @@ test.each(["show", "hide"] as const)("tools setting %s controls tool and skill t
     })
     app.footer.append({
       kind: "system",
-      text: `▪ Skill "demo"`,
+      text: `Skill "demo"`,
       phase: "start",
       source: "system",
       messageID: "msg_skill",
@@ -93,14 +93,14 @@ test.each(["show", "hide"] as const)("tools setting %s controls tool and skill t
     expect(text).toContain("do the thing")
     expect(text).toContain("all done")
     // A failure shows even when tools are hidden.
-    expect(text).toContain("! Read b.ts - gone")
+    expect(text).toContain("Read b.ts - gone")
     if (tools === "hide") {
       expect(text).not.toContain("a.ts")
       expect(text).not.toContain("Skill")
       expect(text).not.toContain("shot.png")
       return
     }
-    expect(text).toContain("  Read a.ts")
+    expect(text).toContain("Read a.ts")
     expect(text).toContain("Skill")
   } finally {
     app.footer.destroy()
@@ -134,6 +134,7 @@ async function setup(
     copy?: Pick<ConstructorParameters<typeof Footer>[1], "onCopy" | "clipboard">
     // Prints the chat into the terminal and keeps only the footer on screen.
     printed?: boolean
+    submitScroll?: "bottom" | "keep"
   } = {},
 ) {
   const mono = input.mono ?? true
@@ -171,7 +172,10 @@ async function setup(
     first: true,
     startup: input.startup,
     theme: mono ? THEME_MONO : THEME_DARK,
-    miniConfig: testConfig({ theme: input.theme, session: { markdown: input.markdown } }),
+    miniConfig: testConfig({
+      theme: input.theme,
+      session: { markdown: input.markdown, submit_scroll: input.submitScroll },
+    }),
     miniSettings: {
       current: { ...resolveSettings(), mono, ...(input.tools ? { tools: input.tools } : {}) },
       update: input.update,
@@ -428,9 +432,9 @@ test("system fallback follows physical mode changes when palette queries remain 
     expect(app.footer.currentTheme()).toBe(THEME_DARK)
     await app.mockInput.pressKeys(["\x1b]10;rgb:0000/0000/0000\x07", "\x1b]11;rgb:ffff/ffff/ffff\x07"])
     expect(app.renderer.themeMode).toBe("light")
-    await app.waitFor(() => app.footer.currentTheme() === THEME_LIGHT)
+    const text = (theme: MiniTheme) => (theme.footer.text as RGBA).toInts().join()
+    await app.waitFor(() => text(app.footer.currentTheme()) === text(THEME_LIGHT))
     await app.flush()
-    expect(app.footer.currentTheme()).toBe(THEME_LIGHT)
     expect(
       app
         .captureSpans()
@@ -633,6 +637,29 @@ test("full screen: the prompt moves up only when the turn is over", async () => 
     app.renderer.destroy()
   }
 })
+
+test.each(["bottom", "keep"] as const)(
+  "full screen: sending from further up, with submit_scroll %s",
+  async (scroll) => {
+    const app = await setup({ mono: false, submitScroll: scroll })
+    const say = (text: string) => app.footer.append({ kind: "system", text, phase: "start", source: "system" })
+    try {
+      app.footer.onPrompt((prompt) => say(`sent ${prompt.text}`))
+      for (let index = 0; index < 60; index += 1) say(`line ${index}`)
+      await screen(app)
+      app.mockInput.pressKey("\x1b[5~")
+      expect(await screen(app)).toContain("more below")
+
+      await app.mockInput.typeText("hello")
+      app.mockInput.pressEnter()
+      await Bun.sleep(0)
+      expect((await screen(app)).includes("sent hello")).toBe(scroll === "bottom")
+    } finally {
+      app.footer.destroy()
+      app.renderer.destroy()
+    }
+  },
+)
 
 test("full screen: a new session starts at the top, also when the last one was scrolled up", async () => {
   const app = await setup({ mono: false })

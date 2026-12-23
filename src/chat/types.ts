@@ -56,6 +56,8 @@ type ProviderModel = {
 export type Provider = {
   id: string
   name: string
+  /** What signs in to it. OpenCode Console's is `opencode`. */
+  integrationID?: string
   models: Record<string, ProviderModel>
 }
 
@@ -216,8 +218,8 @@ export type ScrollbackOptions = {
 
 /** The result of one tool call, or of one file it changed. */
 export type Step = {
-  // done: ended with no result to show; passed: a command that exited 0; note: a quiet row with no mark.
-  mark: "running" | "done" | "passed" | "failed" | "note" | "created" | "changed" | "deleted"
+  // note: a quiet row, such as a read. A file that was created, changed or deleted has a sign for it.
+  kind: "running" | "done" | "failed" | "note" | "created" | "changed" | "deleted"
   title: string
   // Wraps the title instead of cutting it at the edge.
   wrap?: boolean
@@ -247,13 +249,12 @@ export type CommandRun = {
 }
 
 /**
- * What the model did without changing anything or saying a word: it thought, looked at files, or ran commands. Kept
- * above the prompt while more can join it, then printed as one entry. A thought and commands never share one.
+ * What the model did without changing anything or saying a word: it looked at files or ran commands. Kept above the
+ * prompt while more can join it, then printed as one entry. A thought or a reply ends it.
  */
 export type Activity = {
   id: string
   directory?: string
-  thought?: { text: string; started?: number; ended?: number }
   looks: SessionMessageAssistantTool[]
   commands: CommandRun[]
   /** What the agent waits for, on its own: nothing joins it. */
@@ -460,7 +461,7 @@ export type FormCancel = {
 
 export type MiniConfig = Pick<
   Config.Resolved,
-  "keybinds" | "leader" | "theme" | "mini" | "prompt" | "session" | "cursor" | "animations" | "mouse"
+  "keybinds" | "leader" | "theme" | "mini" | "prompt" | "session" | "cursor" | "animations" | "mouse" | "terminal"
 >
 
 export type Settings = {

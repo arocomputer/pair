@@ -6,44 +6,19 @@ import { useTerminalDimensions } from "../base/dimensions"
 import "../component/dots"
 import { Show, createMemo, createSignal, indexArray } from "solid-js"
 import { SPINNER_FRAMES } from "../component/dots"
+import { entryBody } from "../transcript/body"
 import { EntryContent, separatorRows } from "../transcript/entry"
 import type { FooterSubagentDetail, FooterSubagentTab, ScrollbackOptions } from "../chat/types"
-import type { FooterTheme, MiniTheme } from "../chat/theme"
+import type { MiniTheme } from "../chat/theme"
 import { stringWidth } from "../base/width"
 import { menuText } from "./menu"
 
 export const SUBAGENT_INSPECTOR_ROWS = 14
 
-function statusColor(theme: FooterTheme, status: FooterSubagentTab["status"]) {
-  if (status === "completed") {
-    return theme.success
-  }
-
-  if (status === "cancelled") {
-    return theme.muted
-  }
-
-  if (status === "error") {
-    return theme.error
-  }
-
-  return theme.running
-}
-
-function statusIcon(status: FooterSubagentTab["status"], mono: boolean) {
-  if (status === "completed") {
-    return mono ? "*" : "●"
-  }
-
-  if (status === "cancelled") {
-    return mono ? "-" : "○"
-  }
-
-  if (status === "error") {
-    return mono ? "!" : "◍"
-  }
-
-  return mono ? "." : "◔"
+/** How a subagent ended, when it is not as it should. */
+function ending(status: FooterSubagentTab["status"] | undefined) {
+  if (status === "error") return "failed"
+  return status === "cancelled" ? "stopped" : ""
 }
 
 export function SubagentView(props: {
@@ -94,21 +69,21 @@ export function SubagentView(props: {
 
     return current.label
   })
+  const opts = (): ScrollbackOptions => ({
+    shellOutput: props.shellOutput?.() ?? true,
+    // Less the border, the padding and the scrollbar.
+    width: width() - (compact() ? 3 : 8),
+    mono: props.mono,
+    markdown: props.markdown,
+    agentColor: () => props.agentColor?.(tab()?.agent) ?? footer().categorical[0]!,
+  })
+  const gap = (index: number) => {
+    const [above, commit] = [commits()[index - 1], commits()[index]]
+    return above && commit ? separatorRows(above, commit, entryBody(commit, opts()), entryBody(above, opts())) : 0
+  }
   const rows = indexArray(commits, (commit, index) => (
-    <box flexDirection="column" gap={0} flexShrink={0}>
-      {index > 0 && separatorRows(commits()[index - 1], commit()) > 0 ? <box height={1} flexShrink={0} /> : null}
-      <EntryContent
-        commit={commit()}
-        theme={theme()}
-        opts={{
-          shellOutput: props.shellOutput?.() ?? true,
-          // Less the border, the padding and the scrollbar.
-          width: width() - (compact() ? 3 : 8),
-          mono: props.mono,
-          markdown: props.markdown,
-          agentColor: () => props.agentColor?.(tab()?.agent) ?? footer().categorical[0]!,
-        }}
-      />
+    <box flexDirection="column" gap={0} flexShrink={0} paddingTop={gap(index)}>
+      <EntryContent commit={commit()} theme={theme()} opts={opts()} />
     </box>
   ))
   let scroll: ScrollBoxRenderable | undefined
@@ -120,8 +95,12 @@ export function SubagentView(props: {
   const count = () => (props.total() > 1 && props.index() > 0 ? `${props.index()} of ${props.total()}` : "")
   const headerControlsWidth = () =>
     (interruptHint() ? stringWidth(`${interruptHint()} interrupt`) + 1 : 0) + (count() ? stringWidth(count()) + 1 : 0)
-  const headerControls = () => !compact() && stringWidth(title()) + 2 + headerControlsWidth() <= width() - 4
-  const titleWidth = () => Math.max(1, width() - (compact() ? 2 : 6) - (headerControls() ? headerControlsWidth() : 0))
+  // What comes before the title, with the space after it.
+  const lead = () =>
+    tab()?.status === "running" ? 2 : ending(tab()?.status) ? stringWidth(ending(tab()?.status)) + 1 : 0
+  const headerControls = () => !compact() && stringWidth(title()) + lead() + headerControlsWidth() <= width() - 4
+  const titleWidth = () =>
+    Math.max(1, width() - (compact() ? 0 : 4) - lead() - (headerControls() ? headerControlsWidth() : 0))
 
   useKeyboard((event) => {
     if (!props.active()) {
@@ -183,19 +162,22 @@ export function SubagentView(props: {
             gap={1}
             flexShrink={0}
           >
-            {current().status === "running" ? (
+            <Show when={current().status === "running"}>
               <box flexShrink={0}>
                 <spinner
                   frames={props.mono ? ["-", "\\", "|", "/"] : SPINNER_FRAMES}
                   interval={props.mono ? 160 : 80}
-                  color={statusColor(footer(), current().status)}
+                  color={footer().running}
                 />
               </box>
-            ) : (
-              <text fg={statusColor(footer(), current().status)} wrapMode="none" truncate flexShrink={0}>
-                {statusIcon(current().status, props.mono ?? false)}
-              </text>
-            )}
+            </Show>
+            <Show when={ending(current().status)}>
+              {(word) => (
+                <text fg={word() === "failed" ? footer().error : footer().muted} wrapMode="none" flexShrink={0}>
+                  {word()}
+                </text>
+              )}
+            </Show>
             <text fg={footer().text} wrapMode="none" flexGrow={1} flexShrink={1}>
               {menuText(title(), titleWidth(), props.mono)}
               <Show when={subtitle().length > 0 && titleWidth() >= stringWidth(title()) + stringWidth(subtitle()) + 2}>

@@ -24,12 +24,10 @@ function steps(part: SessionMessageAssistantTool, full = false) {
 test("a command says how it ended, and keeps the end of its output only when it failed", () => {
   const output = Array.from({ length: 20 }, (_, index) => `row ${index + 1}`).join("\n")
   expect(steps(done("shell", { command: "bun test" }, { exit: 0 }, output))).toMatchObject([
-    { mark: "passed", title: "Ran bun test", output: undefined },
+    { kind: "done", title: "Ran bun test", output: undefined },
   ])
-  // Without an exit code there is nothing to say how it went.
-  expect(steps(done("shell", { command: "bun test" }, {}, output))).toMatchObject([{ mark: "done" }])
   const [step] = steps(done("shell", { command: "bun test", workdir: "/work/app" }, { exit: 2 }, output))
-  expect(step).toMatchObject({ mark: "failed", detail: "in app · exit 2" })
+  expect(step).toMatchObject({ kind: "failed", detail: "in app · exit 2" })
   expect(step!.output!.split("\n")).toEqual([
     "… 12 more lines above",
     ...Array.from({ length: 8 }, (_, index) => `row ${index + 13}`),
@@ -44,11 +42,11 @@ test("a progress bar leaves only its last state", () => {
 
 test("a command that timed out or moved to the background says so", () => {
   expect(steps(done("shell", { command: "x" }, { status: "timeout" }))[0]).toMatchObject({
-    mark: "failed",
+    kind: "failed",
     detail: "timed out",
   })
   expect(steps(done("shell", { command: "x" }, { status: "running", shellID: "sh" }))[0]).toMatchObject({
-    mark: "note",
+    kind: "note",
     detail: "running in the background",
   })
 })
@@ -69,34 +67,34 @@ test("a patch prints each file, with a diff for all but the deleted ones", () =>
     ),
   )
   expect(items).toMatchObject([
-    { mark: "changed", title: "a.ts", added: 2, removed: 1, diff: { patch } },
-    { mark: "created", title: "b.ts", added: 1 },
-    { mark: "deleted", title: "c.ts", removed: 1 },
+    { kind: "changed", title: "a.ts", added: 2, removed: 1, diff: { patch } },
+    { kind: "created", title: "b.ts", added: 1 },
+    { kind: "deleted", title: "c.ts", removed: 1 },
   ])
   expect(items.map((item) => item.diff !== undefined)).toEqual([true, true, false])
 })
 
-test("a written file shows its first rows as added, and all of them when opened", () => {
+test("a written file shows its first rows as plain code, and all of them when opened", () => {
   const content = Array.from({ length: 12 }, (_, index) => `row ${index + 1}\n`).join("")
   const write = done("write", { path: "a.ts", content }, {}, "Created file successfully: a.ts")
   const step = steps(write)[0]!
-  expect(step).toMatchObject({ mark: "created", title: "a.ts", added: 12, hidden: 2 })
-  expect(step.diff!.patch).toContain("@@ -0,0 +1,10 @@\n+row 1\n")
+  expect(step).toMatchObject({ kind: "created", title: "a.ts", added: 12, hidden: 2 })
+  expect(step.diff!.patch).toContain("@@ -1,10 +1,10 @@\n row 1\n")
   expect(step.diff!.patch).not.toContain("row 11")
-  expect(steps(write, true)[0]!.diff!.patch).toEndWith("+row 12\n")
+  expect(steps(write, true)[0]!.diff!.patch).toEndWith(" row 12\n")
 })
 
 test("a file written over another is never shown as added, nor one OpenCode says nothing about", () => {
   for (const output of ["Wrote file successfully: a.ts", ""]) {
     const write = done("write", { path: "a.ts", content: "one\ntwo\n" }, {}, output)
-    expect(steps(write)).toEqual([{ mark: "changed", title: "a.ts", note: "2 lines" }])
+    expect(steps(write)).toEqual([{ kind: "changed", title: "a.ts", note: "2 lines" }])
     expect(steps(write, true)[0]!.diff!.patch).toEndWith("@@ -1,2 +1,2 @@\n one\n two\n")
   }
 })
 
 test("a failure keeps its reason short and off the name it repeats", () => {
   expect(steps(failed("read", { path: "a.ts" }, "File not found: a.ts"))[0]).toMatchObject({
-    mark: "failed",
+    kind: "failed",
     title: "Read a.ts",
     detail: "File not found",
   })
@@ -182,9 +180,9 @@ test("code run by execute reads as the calls it made: live, as results, and in Q
     ),
   )
   expect(steps(finished)).toMatchObject([
-    { mark: "note", title: 'Read README.md, searched for "TODO"' },
-    { mark: "done", title: "Ran ls" },
-    { mark: "failed", title: "Ran bun test", detail: "exit 1" },
+    { kind: "note", title: 'Read README.md, searched for "TODO"' },
+    { kind: "done", title: "Ran ls" },
+    { kind: "failed", title: "Ran bun test", detail: "exit 1" },
   ])
   expect(stepMatters(finished)).toBe(true)
   expect(stepMatters(done("execute", { code: "" }, calls({ tool: "read", status: "completed", input: {} })))).toBe(
@@ -192,7 +190,7 @@ test("code run by execute reads as the calls it made: live, as results, and in Q
   )
   // Code that fails on its own, before any call fails, still says so.
   expect(steps(done("execute", { code: "" }, { toolCalls: [], error: true }, "SyntaxError"))).toMatchObject([
-    { mark: "failed", title: "Ran code" },
+    { kind: "failed", title: "Ran code" },
   ])
 })
 

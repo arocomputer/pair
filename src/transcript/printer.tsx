@@ -4,7 +4,8 @@
 // A row that is in the terminal's history is the terminal's: it scrolls, selects and rewraps it, and Mini cannot draw it
 // again. So an entry is printed once it is whole. A reply that is still being written prints the blocks that will not
 // change, and `live` says how many rows are left for the footer to draw until they are. When the terminal gets a new
-// width `reprint()` prints the chat again, since rows the terminal rewrapped fit nothing.
+// width `reprint()` prints the last screen of the chat again, since rows the terminal rewrapped fit nothing. What is in
+// the history stays as the terminal wrapped it.
 import {
   type BaseRenderable,
   MarkdownRenderable,
@@ -70,8 +71,8 @@ export class Printer {
   private waiting = false
   // Goes up on reprint, reset and destroy, so work that was waiting stops.
   private epoch = 0
-  // Empties the terminal, while the chat waits to be printed again.
-  private clear: (() => void) | undefined
+  // Empties the screen, while the chat waits to be printed again.
+  private clear: ((keep: boolean) => void) | undefined
   private sync: Sync
   private stop: () => void
   private held: boolean
@@ -134,16 +135,17 @@ export class Printer {
   }
 
   /**
-   * Prints the chat again at a new width. It is laid out first, while the terminal keeps what it shows; then `clear`
-   * empties the terminal and the chat takes its place in one update. Another call before that starts over.
+   * Prints the end of the chat again at a new width, a screen of it. It is laid out first, while the terminal keeps what
+   * it shows; then `clear` empties the screen and the rows take its place in one update. `keep` says that the chat did
+   * not fill the screen, so what was there goes into the history. Another call before that starts over.
    */
-  public reprint(clear: () => void): void {
+  public reprint(clear: (keep: boolean) => void): void {
     this.epoch++
     this.clear = clear
     this.pump()
   }
 
-  private async replace(clear: () => void, epoch: number): Promise<void> {
+  private async replace(clear: (keep: boolean) => void, epoch: number): Promise<void> {
     const gone = () => epoch !== this.epoch || this.renderer.isDestroyed
     const pages: Array<Sheet & { items: Item[]; geometry: string }> = []
     // Rows drawn before the terminal said how large its cells are cannot be printed after.
@@ -151,33 +153,38 @@ export class Printer {
       const { terminalWidth, terminalHeight, widthMethod, resolution } = this.renderer
       return [terminalWidth, terminalHeight, widthMethod, resolution?.width, resolution?.height].join()
     }
+    const rows = () => pages.reduce((sum, page) => sum + page.surface.height, 0)
     try {
-      let count = 0
-      while (true) {
-        // Entries that arrive meanwhile are laid out too, up to a reply that is still being written.
-        const rest = untrack(this.transcript.items).slice(count, count + PAGE)
-        const open = rest.findIndex((item) => untrack(item.streaming))
-        const items = open === -1 ? rest : rest.slice(0, open)
-        if (items.length === 0) break
+      const all = untrack(this.transcript.items)
+      const open = all.findIndex((item) => untrack(item.streaming))
+      const count = open === -1 ? all.length : open
+      const screen = this.renderer.terminalHeight
+      for (let end = count; end > 0 && rows() < screen; end -= PAGE) {
+        const items = all.slice(Math.max(0, end - PAGE), end)
         const page = { ...this.draw(items), items, geometry: geometry() }
-        pages.push(page)
+        pages.unshift(page)
         await settle(page.surface)
         // Keys and frames go first.
         await new Promise((resolve) => setImmediate(resolve))
         if (gone()) return
-        count += items.length
       }
       for (const page of pages) if (page.geometry !== geometry()) page.surface.render()
 
       this.sync.hold()
-      clear()
+      // A chat that does not fill the screen has something else above it.
+      clear(rows() < screen)
       this.clear = undefined
       this.close()
-      for (const { surface, items } of pages) this.commit(surface, 0, surface.height, endsLine(items.at(-1)!))
+      let skip = Math.max(0, rows() - screen)
+      for (const { surface, items } of pages) {
+        const from = Math.min(skip, surface.height)
+        skip -= from
+        this.commit(surface, from, surface.height, endsLine(items.at(-1)!))
+      }
       this.setSent(count)
       this.setPrinted(count)
-      // The end of a reply that is being written belongs to the same update.
-      await this.step(epoch)
+      // What arrived meanwhile, and the end of a reply that is being written, belong to the same update.
+      while (!gone() && (await this.step(epoch)));
       while (!gone() && this.renderer["externalOutputQueue"].size > 0) await this.written()
     } finally {
       this.sync.release()

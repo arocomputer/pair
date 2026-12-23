@@ -132,9 +132,12 @@ export function Menu(props: {
 
     const dir = props.selected() === previous + 1 ? 1 : props.selected() === previous - 1 ? -1 : undefined
     setGroupOffset((value) =>
-      dir
-        ? moveSelectionOffset(value, { count: all.length, limit: limit(), selected, direction: dir })
-        : revealSelectionOffset(value, { count: all.length, limit: limit(), selected }),
+      // The first item comes with the heading above it.
+      props.selected() === 0 && selected < limit()
+        ? 0
+        : dir
+          ? moveSelectionOffset(value, { count: all.length, limit: limit(), selected, direction: dir })
+          : revealSelectionOffset(value, { count: all.length, limit: limit(), selected }),
     )
     previous = props.selected()
   })

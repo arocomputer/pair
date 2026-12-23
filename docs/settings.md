@@ -27,8 +27,9 @@ A reply that arrives all at once is written out at reading speed. `"animations":
 ## Where the chat goes
 
 By default Mini has a screen of its own. The chat starts at the top with the prompt right below it, and the prompt moves
-down until the screen is full. Mini scrolls the chat, copies what you drag over, and finds text with ctrl+x f. `/new`
-clears the screen. When you quit, the chat you are in is printed into your terminal.
+down until the screen is full. Mini scrolls the chat, copies what you drag over, and finds text with ctrl+x f. Sending a
+prompt goes to the end of the chat; OpenCode's `"session": { "submit_scroll": "keep" }` in `cli.json` stays where you
+are. `/new` clears the screen. When you quit, the chat you are in is printed into your terminal.
 
 Turn off Full screen in `/settings`, or start with `mini --no-fullscreen`, and the chat prints into your terminal as it
 goes. It is your terminal's from then on: you scroll, select and search it the way you do any other output. A change in
@@ -37,8 +38,19 @@ goes. It is your terminal's from then on: you scroll, select and search it the w
 The two differ most when you resize the window:
 
 - **Full screen** follows the window as you drag it.
-- **Printed into the terminal**, the chat is printed again at the new width once you stop dragging. That clears the
-  terminal's history, including what was there before Mini started.
+- **Printed into the terminal**, the last screen of the chat is printed again at the new width once you stop dragging.
+  What is further up stays as your terminal wraps it, and a chat shorter than the screen can be there twice.
+
+## What is the terminal's
+
+These are OpenCode's settings in `cli.json`, and Mini follows them:
+
+- **Copying:** selecting text copies it. On Linux a middle click pastes it too. `"terminal": { "copy": "manual" }`
+  copies only with ctrl+c or a right click, `"select"` and `"primary"` to just one of the two.
+- **Title:** `"terminal": { "title": false }` leaves the window's title alone.
+- **Cursor:** it has your terminal's shape and colour. `"cursor": { "style": "line", "blinking": true }` changes it in
+  Mini.
+- **Links** open in the browser that `$BROWSER` names, or else in the system's.
 
 ## The `mini` block
 

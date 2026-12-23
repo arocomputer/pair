@@ -95,7 +95,8 @@ async function renderSubagent(interrupt: "ctrl+i" | "none") {
           onLayout={() => {}}
           transcript={new Transcript({ shellOutput: () => false, mono: () => false })}
           rows={() => 8}
-          onSelect={() => {}}
+          onCopyText={() => {}}
+          onNotice={() => {}}
           onStatus={() => {}}
           onSettingChange={() => {}}
           onSubagentInterrupt={(sessionID) => interrupted.push(sessionID)}

@@ -75,7 +75,7 @@ export function FindBar(props: {
         flexShrink={1}
         focusedBackgroundColor="transparent"
         focusedTextColor={props.theme().formfieldText}
-        cursorColor={props.theme().formfieldText}
+        cursorColor={props.theme().cursor}
         placeholder="text in the chat"
         placeholderColor={props.theme().muted}
         onInput={setQuery}

@@ -2,7 +2,6 @@
 import { RGBA, SyntaxStyle, type CliRenderer, type ColorInput, type TerminalColors } from "@opentui/core"
 import { generateSyntax, resolveThemeDocument, themeModes, type ResolvedTheme } from "@opencode/theme/tui"
 import { allThemes, defaultTheme, isThemeSource, parseTheme, type ThemeDocumentSource } from "../theme/themes"
-import { ansiToRgba, tint } from "../theme/color"
 import { discoverThemes } from "../theme/discovery"
 import { generateSystem, terminalMode } from "../theme/system"
 import { configDirectories } from "../base/directories"
@@ -40,6 +39,8 @@ export type FooterTheme = {
   error: ColorInput
   muted: ColorInput
   text: ColorInput
+  /** The cursor in every field: the terminal's own, or white, or the colour of text where white would not show. */
+  cursor: ColorInput
   shade: ColorInput
   surface: ColorInput
   pane: ColorInput
@@ -54,7 +55,7 @@ export type BlockTheme = {
   warning: ColorInput
   success: ColorInput
   syntax?: SyntaxStyle
-  diffRemoved: ColorInput
+  diffHunk: ColorInput
   diffAddedBg: ColorInput
   diffRemovedBg: ColorInput
   diffContextBg: ColorInput
@@ -67,6 +68,8 @@ export type BlockTheme = {
 
 export type MiniTheme = {
   background: ColorInput
+  /** Behind and in text that is selected with the mouse. Without `fg` the text keeps its colours. */
+  highlight: { bg: ColorInput; fg?: ColorInput }
   footer: FooterTheme
   entry: EntryTheme
   splash: SplashTheme
@@ -74,67 +77,32 @@ export type MiniTheme = {
 }
 
 export const transparent = RGBA.fromValues(0, 0, 0, 0)
-// How strongly a changed diff row takes its sign's colour.
-const DIFF_TINT = 0.16
 
-const ansiPalette = Array.from({ length: 256 }, (_, index) => RGBA.fromIndex(index, ansiToRgba(index)))
 const palettes = new WeakMap<CliRenderer, TerminalColors>()
+// The terminal's cursor as Mini found it. OpenTUI sets the colour, so asking again later only returns that.
+const cursors = new WeakMap<CliRenderer, { color: string; mode: "dark" | "light" }>()
 
-function srgbToLinear(value: number): number {
-  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-}
-
-function oklab(color: RGBA) {
-  const r = srgbToLinear(color.r)
-  const g = srgbToLinear(color.g)
-  const b = srgbToLinear(color.b)
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
-  return {
-    l: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
-    a: 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
-    b: 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
-  }
-}
-
-function nearestIndexed(indexed: RGBA[], color: RGBA): RGBA {
-  const target = oklab(color)
-  const hit = indexed.reduce(
-    (best, item) => {
-      const sample = oklab(item)
-      const dl = sample.l - target.l
-      const da = sample.a - target.a
-      const db = sample.b - target.b
-      const dist = dl * dl * 2 + da * da + db * db
-      return dist >= best.dist ? best : { dist, item }
-    },
-    { dist: Number.POSITIVE_INFINITY, item: indexed[0]! },
-  )
-  return RGBA.clone(hit.item)
-}
-
-function map(theme: ResolvedTheme, indexed: RGBA[], syntax?: SyntaxStyle, system = false): MiniTheme {
-  // V1 system migration serializes colors; restore terminal defaults before quantizing scrollback.
+/** The theme's own colours, as OpenCode's full screen draws them. */
+function map(theme: ResolvedTheme, mode: "dark" | "light", syntax?: SyntaxStyle, system = false): MiniTheme {
+  // V1 system migration serializes colors; restore terminal defaults.
   const exact = (color: RGBA) => {
     if (system && color.equals(theme.text.base)) return RGBA.defaultForeground(color)
     if (system && color.equals(theme.background.base)) return RGBA.defaultBackground(color)
     return color
   }
-  const scrollback = (color: RGBA) => {
-    const value = exact(color)
-    return value.a === 0 || value.intent !== "rgb" ? value : nearestIndexed(indexed, value)
-  }
   syntax?.getAllStyles().forEach((style, name) => {
     syntax.registerStyle(name, {
       ...style,
-      fg: style.fg && scrollback(style.fg),
-      bg: style.bg && scrollback(style.bg),
+      fg: style.fg && exact(style.fg),
+      // Mini keeps the terminal's background, so the theme's own would show as a box, behind inline code say.
+      bg: style.bg && (style.bg.equals(theme.background.base) ? RGBA.defaultBackground(style.bg) : style.bg),
     })
   })
 
   return {
     background: RGBA.defaultBackground(theme.background.base),
+    // Never the terminal's defaults: those draw no fill.
+    highlight: { bg: theme.background.selection, fg: theme.text.selection },
     footer: {
       actionSecondaryText: exact(theme.text.action.secondary.base),
       actionFocusedBg: exact(theme.background.action.primary.focused),
@@ -156,6 +124,7 @@ function map(theme: ResolvedTheme, indexed: RGBA[], syntax?: SyntaxStyle, system
       error: exact(theme.text.feedback.error.base),
       muted: exact(theme.text.muted),
       text: exact(theme.text.base),
+      cursor: mode === "dark" ? RGBA.fromInts(255, 255, 255) : exact(theme.text.base),
       shade: exact(theme.background.raised.base),
       surface: exact(theme.background.raised.base),
       pane: exact(theme.background.raised.high),
@@ -163,48 +132,47 @@ function map(theme: ResolvedTheme, indexed: RGBA[], syntax?: SyntaxStyle, system
       line: exact(theme.background.raised.high),
     },
     entry: {
-      system: { body: scrollback(theme.text.muted) },
-      user: { body: scrollback(theme.text.base) },
-      assistant: { body: scrollback(theme.markdown.text) },
-      reasoning: { body: scrollback(theme.text.muted) },
-      tool: { body: scrollback(theme.text.muted), start: scrollback(theme.text.muted) },
-      error: { body: scrollback(theme.text.feedback.error.base) },
+      system: { body: exact(theme.text.muted) },
+      user: { body: exact(theme.text.base) },
+      assistant: { body: exact(theme.markdown.text) },
+      reasoning: { body: exact(theme.text.muted) },
+      tool: { body: exact(theme.text.muted), start: exact(theme.text.muted) },
+      error: { body: exact(theme.text.feedback.error.base) },
     },
     splash: {
-      left: nearestIndexed(indexed, theme.text.muted),
-      right: nearestIndexed(indexed, theme.text.base),
-      leftShadow: nearestIndexed(indexed, theme.background.raised.base),
+      left: exact(theme.text.muted),
+      right: exact(theme.text.base),
+      leftShadow: exact(theme.background.raised.base),
     },
     block: {
-      text: scrollback(theme.text.base),
-      muted: scrollback(theme.text.muted),
-      faint: scrollback(theme.text.faint),
-      warning: scrollback(theme.text.feedback.warning.base),
-      success: scrollback(theme.text.feedback.success.base),
+      text: exact(theme.text.base),
+      muted: exact(theme.text.muted),
+      faint: exact(theme.text.faint),
+      warning: exact(theme.text.feedback.warning.base),
+      success: exact(theme.text.feedback.success.base),
       syntax,
-      diffRemoved: scrollback(theme.diff.text.removed),
-      // Only changed rows are tinted: a wash of their sign's colour over the terminal's background, exact because one
-      // rounded to the 256 palette turns grey. A theme change redraws them. Unchanged rows stay clear.
-      diffAddedBg: tint(theme.background.base, theme.diff.highlight.added, DIFF_TINT),
-      diffRemovedBg: tint(theme.background.base, theme.diff.highlight.removed, DIFF_TINT),
-      diffContextBg: transparent,
-      diffHighlightAdded: scrollback(theme.diff.highlight.added),
-      diffHighlightRemoved: scrollback(theme.diff.highlight.removed),
-      diffLineNumber: scrollback(theme.diff.lineNumber.text),
-      diffAddedLineNumberBg: tint(theme.background.base, theme.diff.highlight.added, DIFF_TINT),
-      diffRemovedLineNumberBg: tint(theme.background.base, theme.diff.highlight.removed, DIFF_TINT),
+      diffHunk: exact(theme.diff.text.hunkHeader),
+      diffAddedBg: exact(theme.diff.background.added),
+      diffRemovedBg: exact(theme.diff.background.removed),
+      diffContextBg: exact(theme.diff.background.context),
+      diffHighlightAdded: exact(theme.diff.highlight.added),
+      diffHighlightRemoved: exact(theme.diff.highlight.removed),
+      diffLineNumber: exact(theme.diff.lineNumber.text),
+      diffAddedLineNumberBg: exact(theme.diff.lineNumber.background.added),
+      diffRemovedLineNumberBg: exact(theme.diff.lineNumber.background.removed),
     },
   }
 }
 
-export const THEME_DARK = map(resolveThemeDocument(parseTheme(defaultTheme()), "dark"), ansiPalette)
-export const THEME_LIGHT = map(resolveThemeDocument(parseTheme(defaultTheme()), "light"), ansiPalette)
+export const THEME_DARK = map(resolveThemeDocument(parseTheme(defaultTheme()), "dark"), "dark")
+export const THEME_LIGHT = map(resolveThemeDocument(parseTheme(defaultTheme()), "light"), "light")
 
 function monoTheme(mode: "dark" | "light"): MiniTheme {
   const foreground = RGBA.defaultForeground(mode === "light" ? "#000000" : "#ffffff")
   const background = RGBA.defaultBackground(mode === "light" ? "#ffffff" : "#000000")
   return {
     background,
+    highlight: { bg: RGBA.fromInts(...foreground.toInts()), fg: RGBA.fromInts(...background.toInts()) },
     footer: {
       actionSecondaryText: foreground,
       actionFocusedBg: background,
@@ -223,6 +191,7 @@ function monoTheme(mode: "dark" | "light"): MiniTheme {
       error: foreground,
       muted: foreground,
       text: foreground,
+      cursor: foreground,
       shade: background,
       surface: background,
       pane: background,
@@ -244,7 +213,7 @@ function monoTheme(mode: "dark" | "light"): MiniTheme {
       faint: foreground,
       warning: foreground,
       success: foreground,
-      diffRemoved: foreground,
+      diffHunk: foreground,
       diffAddedBg: background,
       diffRemovedBg: background,
       diffContextBg: background,
@@ -271,7 +240,7 @@ export async function resolveTheme(
   }
 
   const detected = await renderer.getPalette({ size: 256 }).catch(() => undefined)
-  // A transient OSC timeout must not remap immutable scrollback against an unrelated ANSI palette.
+  // A transient OSC timeout must not swap the terminal's own colours for others.
   const colors =
     (detected?.defaultBackground ?? detected?.palette[0]) && (detected?.defaultForeground ?? detected?.palette[7])
       ? detected
@@ -284,10 +253,6 @@ export async function resolveTheme(
     (colors && terminalMode(colors)) ??
     (config?.mode === "light" ? "light" : "dark")
   const name = config?.name ?? "opencode"
-  if (name === "system" && !colors) {
-    return mode === "light" ? THEME_LIGHT : THEME_DARK
-  }
-
   const resolved = await themeSource(name, colors, mode)
     .then((source) => {
       const document = parseTheme(source, name)
@@ -296,16 +261,22 @@ export async function resolveTheme(
     })
     .catch(() => undefined)
   const theme = resolved ?? resolveThemeDocument(parseTheme(defaultTheme()), mode)
-  const indexed = colors
-    ? ansiPalette.map((color, index) => (colors.palette[index] ? RGBA.fromIndex(index, colors.palette[index]!) : color))
-    : ansiPalette
+  const mapped = map(
+    theme,
+    mode,
+    renderer.isDestroyed ? undefined : generateSyntax(theme, renderer.nativeScene),
+    name === "system" && colors !== undefined && resolved !== undefined,
+  )
+  if (colors?.cursorColor && !cursors.has(renderer)) cursors.set(renderer, { color: colors.cursorColor, mode })
+  const cursor = cursors.get(renderer)
   return {
-    ...map(
-      theme,
-      indexed,
-      renderer.isDestroyed ? undefined : generateSyntax(theme, renderer.nativeScene),
-      name === "system" && resolved !== undefined,
-    ),
+    ...mapped,
+    // One from before the terminal went from dark to light may not show.
+    footer: cursor?.mode === mode ? { ...mapped.footer, cursor: cursor.color } : mapped.footer,
+    // Selected text looks as it does in the rest of the terminal, when the terminal says how.
+    highlight: colors?.highlightBackground
+      ? { bg: colors.highlightBackground, fg: colors.highlightForeground ?? undefined }
+      : mapped.highlight,
     background: RGBA.defaultBackground(colors?.defaultBackground ?? theme.background.base),
   }
 }

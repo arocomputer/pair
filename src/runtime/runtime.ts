@@ -766,7 +766,6 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<Restart
           sessionID: state.sessionID,
           thinking: () => configState.current.thinking === "show",
           tools: () => configState.current.tools === "show",
-          full: () => configState.current.shell_output === "show",
           smooth: () => animations !== false,
           replay: input.replay,
           replayLimit: input.replayLimit,
@@ -777,8 +776,7 @@ async function run(input: RuntimeInput, deps: RuntimeDeps = {}): Promise<Restart
           },
           trace: log,
           onCatalogRefresh: requestCatalogRefresh,
-          contextLimit: (model) =>
-            state.providers.find((provider) => provider.id === model.providerID)?.models[model.modelID]?.limit?.context,
+          provider: (id) => state.providers.find((provider) => provider.id === id),
         })
         // An error is printed too, so a chat that can't load must not hold up what follows it.
         .finally(() => input.restored && footer.event({ type: "restored" }))

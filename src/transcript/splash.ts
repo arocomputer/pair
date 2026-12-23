@@ -104,6 +104,14 @@ export function paint(
   return codes.length ? `\x1b[${codes.join(";")}m${text}\x1b[0m` : text
 }
 
+/** Painted text for a terminal without exact colours: each becomes the nearest of its 256. OpenTUI does so on screen. */
+export function nearestColors(text: string) {
+  return text.replace(/([34])8;2;(\d+);(\d+);(\d+)/g, (_, layer, r, g, b) => {
+    const slot = /5;(\d+)/.exec(Bun.color([Number(r), Number(g), Number(b)], "ansi-256")!)![1]
+    return `${layer}8;5;${slot}`
+  })
+}
+
 // One row of the logo: filled cells take the shadow behind them, top halves are drawn in the shadow.
 function logo(row: string, color: ColorInput, shadow: ColorInput, mono?: boolean) {
   return cells(row)

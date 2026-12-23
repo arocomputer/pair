@@ -4,13 +4,14 @@
 // footer below it. `close()` stops the footer, then the renderer, and prints the exit banner. Full screen also prints the
 // chat then, on the screen the terminal had before. Ctrl-C clears a draft first; pressing it twice exits.
 import path from "path"
-import { createCliRenderer, type CliRenderer } from "@opentui/core"
+import { addDefaultParsers, createCliRenderer, type CliRenderer } from "@opentui/core"
 import { isFallbackTitle } from "@opencode/util/session-title-fallback"
 import { createSignal } from "solid-js"
 import { setTerminalTitle } from "../base/renderer"
-import { exitText } from "../transcript/splash"
+import { exitText, nearestColors } from "../transcript/splash"
 import { synchronizedOutput } from "../transcript/sync"
 import { resolveTheme } from "../chat/theme"
+import parsers from "../theme/parsers"
 import type { CopyTarget } from "../chat/copy"
 import type { Update } from "../chat/update"
 import type {
@@ -122,6 +123,7 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
   const miniSettings = resolveSettings(miniConfig)
   const mono = miniSettings.mono
   const fullscreen = miniSettings.fullscreen
+  addDefaultParsers(parsers.parsers)
   const renderer = await createCliRenderer({
     stdin: input.host.terminal.stdin,
     targetFps: 30,
@@ -149,15 +151,17 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
     consoleMode: "disabled",
   })
   const [session, setSession] = createSignal({ id: input.sessionID, title: input.sessionTitle })
+  const titled = input.host.platform === "linux" && miniConfig.terminal?.title !== false
   const setTitle = (title?: string) => {
     setSession({ id: input.getSessionID?.() ?? input.sessionID, title })
-    if (input.host.platform !== "linux") return
+    if (!titled) return
     if (!title || isFallbackTitle(title)) return setTerminalTitle(renderer, "OpenCode")
     setTerminalTitle(renderer, `OC | ${title.length > 40 ? title.slice(0, 37) + "…" : title}`)
   }
   setTitle(input.sessionTitle)
   const theme = await resolveTheme(renderer, miniConfig.theme, mono)
   renderer.setBackgroundColor(theme.background)
+  renderer.setSelectionColors(theme.highlight.bg, theme.highlight.fg)
   const banner = () => ({
     version: input.host.version,
     detail: directoryLabel(input.getDirectory(), input.host.paths.home),
@@ -278,16 +282,18 @@ export async function createLifecycle(input: LifecycleInput): Promise<Lifecycle>
       chat = footer.chatText()
     } finally {
       footer.destroy()
-      if (input.host.platform === "linux") setTerminalTitle(renderer, "")
+      if (titled) setTerminalTitle(renderer, "")
+      const exact = renderer.capabilities?.rgb === true
+      const write = (text: string) => input.host.stdout.write(exact ? text : nearestColors(text))
       await shutdown(renderer)
       // A Mini that takes over goes on where this one was, below the chat or on a screen of its own.
       if (!next.restart) {
         const exit = next.showExit && settings.splash === "show"
         // Full screen: the chat stays in the terminal's history, as if it had printed there all along. Otherwise it did,
         // and only a line's end is missing when no banner follows it.
-        input.host.stdout.write(fullscreen ? chat : exit ? "" : "\n")
+        write(fullscreen ? chat : exit ? "" : "\n")
         if (exit)
-          input.host.stdout.write(
+          write(
             exitText({
               title: splashTitle(next.sessionTitle ?? input.sessionTitle, next.history ?? input.history),
               session_id: next.sessionID || input.getSessionID?.() || input.sessionID,

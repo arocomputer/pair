@@ -24,7 +24,7 @@ import { Printer } from "../transcript/printer"
 import { createClicks } from "./click"
 import { entryBody } from "../transcript/body"
 import { monoFrame } from "../chat/mono"
-import { terminalClipboard, type OwnedClipboardService } from "../context/clipboard"
+import { terminalClipboard, type ClipboardSelections, type OwnedClipboardService } from "../context/clipboard"
 import { agentColor, resolveTheme, type MiniTheme } from "../chat/theme"
 import { modelInfo } from "../chat/variant"
 import { turnSummaryCommit } from "../chat/summary"
@@ -113,6 +113,11 @@ type FooterOptions = {
   subscribeThemeSignal: (listener: () => void) => () => void
 }
 
+// Row by row, as some terminals, tmux too, put a screen that is cleared at once into their history.
+const erase = (rows: number) => Array.from({ length: rows }, (_, row) => `\x1b[${row + 1};1H\x1b[2K`).join("")
+// Line feeds on the last row move the screen into the history.
+const scrollAway = (rows: number) => `\x1b[r\x1b[${rows};1H${"\n".repeat(rows)}`
+
 export function resolveAgent(agents: Agent[], current: string | undefined) {
   const selectable = agents.filter((agent) => agent.mode !== "subagent" && !agent.hidden)
   if (current === undefined) return selectable.at(0)
@@ -193,6 +198,8 @@ export class Footer implements FooterApi {
   private sent = false
   // The width the chat was printed at.
   private width: number
+  // How high the screen was when what was there before Mini went into the terminal's history.
+  private cleared = 0
   private pending = false
   // The chat that is in the terminal already is still loading.
   private restoring = false
@@ -419,6 +426,7 @@ export class Footer implements FooterApi {
     })
 
     this.renderer.addPostProcessFn(this.handleFrame)
+    this.renderer.on(CliRenderEvents.FOCUSED_EDITOR, this.handleEditor)
     this.renderer.on(CliRenderEvents.DESTROY, this.handleDestroy)
     this.renderer.on(CliRenderEvents.RESIZE, this.handleResize)
     this.renderer.on(CliRenderEvents.PALETTE, this.handlePalette)
@@ -453,7 +461,8 @@ export class Footer implements FooterApi {
               behind: footer.printer?.behind,
               onTail: footer.syncTail,
               rows: footer.footerRows,
-              onSelect: footer.handleSelect,
+              onCopyText: footer.handleCopyText,
+              onNotice: (text) => footer.setNotice(text),
               findFiles: options.findFiles,
               agents: footer.agents,
               references: footer.references,
@@ -562,6 +571,7 @@ export class Footer implements FooterApi {
       this.restoring = false
       this.flush()
       this.printer?.resume(true)
+      this.reprint()
       return
     }
 
@@ -911,19 +921,24 @@ export class Footer implements FooterApi {
     this.patch({ interrupt: 0, exit: 0 })
   }
 
+  // Every field Mini has gets the same cursor.
+  private handleEditor = (): void => {
+    const editor = this.renderer.currentFocusedEditor
+    if (editor) editor.cursorStyle = this.options.miniConfig.cursor
+  }
+
   // Read on every frame, so turning mono on or off takes effect at once.
   private handleFrame = (buffer: OptimizedBuffer): void => {
     if (this.miniSettings().mono) monoFrame(buffer, buffer.height - this.footerRows())
   }
 
-  // A drag that selected text in the transcript copies it.
-  private handleSelect = (): void => {
-    const text = this.renderer.getSelection()?.getSelectedText()
-    if (!text) return
+  // Text selected with the mouse. Only the clipboard is worth a word: a terminal says nothing of its primary selection.
+  private handleCopyText = (text: string, selections: ClipboardSelections): void => {
+    const said = (notice: string) => selections.includes("clipboard") && this.setNotice(notice)
     void (this.clipboard ??= terminalClipboard(this.renderer))
-      .write(text)
-      .then(() => this.setNotice("copied"))
-      .catch(() => this.setNotice("failed to copy"))
+      .write(text, selections)
+      .then(() => said("copied"))
+      .catch(() => said("failed to copy"))
   }
 
   private handleResize = (): void => {
@@ -933,18 +948,20 @@ export class Footer implements FooterApi {
   }
 
   // The terminal rewraps what was printed into it when its width changes, and leaves the footer's old rows among them.
-  // So it is cleared, its history too, and the chat printed again at the new width.
+  // So the end of the chat is printed again on a clear screen. The terminal's history is not Mini's to clear.
   private reprint(): void {
-    if (!this.printer || this.width === this.renderer.terminalWidth) return
+    // While the chat loads after a restart there is nothing to print yet.
+    if (!this.printer || this.restoring || this.width === this.renderer.terminalWidth) return
     this.width = this.renderer.terminalWidth
-    this.printer.reprint(() => {
-      this.renderer.resetSplitFooterForReplay({ clearSavedLines: true })
+    this.printer.reprint((keep) => {
+      const rows = this.renderer.terminalHeight
+      // After that the screen is all Mini's, until it grows and the terminal takes rows back out of its history.
+      const scroll = keep && rows > this.cleared
+      if (scroll) this.cleared = rows
+      this.renderer["nativeSession"].write(new TextEncoder().encode(scroll ? scrollAway(rows) : erase(rows)))
+      this.renderer.resetSplitFooterForReplay()
       this.kept = this.tail
     })
-    if (!this.restoring) return
-    // The terminal will no longer have the chat, so it prints as it loads.
-    this.restoring = false
-    this.printer.resume(false)
   }
 
   private applyHeight(): void {
@@ -1296,6 +1313,7 @@ export class Footer implements FooterApi {
     this.themes.push(theme)
     this.setTheme(theme)
     this.renderer.setBackgroundColor(theme.background)
+    this.renderer.setSelectionColors(theme.highlight.bg, theme.highlight.fg)
     void this.renderer
       .idle()
       .catch(() => {})
@@ -1381,6 +1399,7 @@ export class Footer implements FooterApi {
     this.clearExitTimer()
     this.clearNoticeTimer()
     this.renderer.removePostProcessFn(this.handleFrame)
+    this.renderer.off(CliRenderEvents.FOCUSED_EDITOR, this.handleEditor)
     this.renderer.off(CliRenderEvents.DESTROY, this.handleDestroy)
     this.renderer.off(CliRenderEvents.RESIZE, this.handleResize)
     this.renderer.off(CliRenderEvents.PALETTE, this.handlePalette)

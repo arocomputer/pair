@@ -10,8 +10,9 @@ import { PermissionBody } from "../../src/footer/permission"
 import { SubagentView } from "../../src/footer/subagent"
 import { createFormState } from "../../src/chat/form"
 import { THEME_DARK, THEME_MONO } from "../../src/chat/theme"
-import type { FormReply, PendingForm, PendingPermission, PermissionReply } from "../../src/chat/types"
+import type { FormReply, PendingForm, PendingPermission, PermissionReply, StreamCommit } from "../../src/chat/types"
 import { testConfig } from "../fixture/config"
+import { toolPart } from "../fixture/tool"
 
 const permission: PendingPermission = {
   id: "per_responsive",
@@ -714,6 +715,51 @@ test.each([
     app.mockInput.pressEscape()
     await settle(app)
     expect(closed).toBe(1)
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("in a subagent's chat a blank row parts commands that show their output", async () => {
+  const command = (id: string): StreamCommit => ({
+    kind: "tool",
+    source: "tool",
+    text: "",
+    phase: "final",
+    partID: id,
+    toolState: "completed",
+    part: toolPart("shell", {
+      status: "completed",
+      input: { command: id },
+      metadata: {},
+      content: [{ type: "text", text: `${id} is done` }],
+    }),
+  })
+  const app = await testRender(
+    () => (
+      <SubagentView
+        active={() => true}
+        theme={() => THEME_DARK}
+        tab={() => ({ sessionID: "child", label: "Explore", description: "Look", status: "completed" })}
+        index={() => 1}
+        total={() => 1}
+        detail={() => ({ commits: [command("build"), command("lint")] })}
+        onCycle={() => {}}
+        onClose={() => {}}
+      />
+    ),
+    { width: 80, height: 20 },
+  )
+  try {
+    await settle(app)
+    // Without the scrollbar.
+    const rows = app
+      .captureCharFrame()
+      .split("\n")
+      .map((row) => row.slice(0, 70).trim())
+    const end = rows.findIndex((row) => row.includes("build is done"))
+    expect(rows[end + 1]).toBe("")
+    expect(rows[end + 2]).toContain("Ran lint")
   } finally {
     app.renderer.destroy()
   }
