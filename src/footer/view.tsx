@@ -747,7 +747,11 @@ export function FooterLayout(props: FooterLayoutProps) {
   // As OpenCode does it: the shell gets the terminal back until `fg`.
   const suspend = async () => {
     if (renderer.isDestroyed || renderer.currentControlState === "explicit_suspended") return
-    await renderer.suspend()
+    try {
+      await renderer.suspend()
+    } catch {
+      return
+    }
     const resume = () => {
       clearTimeout(timer)
       process.off("SIGCONT", resume)
@@ -756,7 +760,11 @@ export function FooterLayout(props: FooterLayoutProps) {
     process.once("SIGCONT", resume)
     // Without a shell to come back to, the system ignores the stop, and nothing would tell Mini to go on.
     const timer = setTimeout(resume, 500)
-    process.kill(0, "SIGTSTP")
+    try {
+      process.kill(0, "SIGTSTP")
+    } catch {
+      resume()
+    }
   }
 
   const copies = () => copyMode(props.miniConfig)

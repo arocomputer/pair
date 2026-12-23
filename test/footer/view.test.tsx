@@ -877,6 +877,49 @@ test("entry content updates when live commit text changes", async () => {
   }
 })
 
+test("entry content restyles a commit when its kind changes", async () => {
+  const theme = await resolveTheme(themeRenderer.renderer, { name: "opencode", mode: "dark" })
+  const [commit, setCommit] = createSignal<StreamCommit>({
+    kind: "reasoning",
+    text: "Thinking: **bold**",
+    phase: "progress",
+    source: "reasoning",
+    messageID: "msg-1",
+    partID: "part-1",
+  })
+  const app = await testRender(
+    () => (
+      <box width={60} height={4}>
+        <EntryContent commit={commit()} theme={theme} />
+      </box>
+    ),
+    { width: 60, height: 4 },
+  )
+  const color = () =>
+    app
+      .captureSpans()
+      .lines.flatMap((line) => line.spans)
+      .find((span) => span.text.includes("bold"))
+      ?.fg.toInts()
+  try {
+    for (let pass = 0; pass < 5; pass += 1) await app.renderOnce()
+    expect(color()).toEqual((theme.entry.reasoning.body as RGBA).toInts())
+    setCommit({
+      kind: "assistant",
+      text: "**bold**",
+      phase: "progress",
+      source: "assistant",
+      messageID: "msg-1",
+      partID: "part-1",
+    })
+    for (let pass = 0; pass < 5; pass += 1) await app.renderOnce()
+    expect(color()).toEqual((theme.entry.assistant.body as RGBA).toInts())
+  } finally {
+    app.renderer.destroy()
+    theme.block.syntax?.destroy()
+  }
+})
+
 test("entry content preserves monochrome markdown grammar", async () => {
   const [commit, setCommit] = createSignal<StreamCommit>({
     kind: "assistant",

@@ -124,12 +124,13 @@ export function EntryContent(props: {
   const theme = createMemo(() => props.theme ?? THEME_DARK)
   const body = createMemo(() => props.body ?? entryBody(props.commit, props.opts))
   const style = createMemo(() => entryLook(props.commit, theme().entry))
-  const thinking =
-    props.commit.kind === "reasoning"
-      ? createMemo(() => theme().block.syntax && make(thinkingSyntax(theme(), renderer.nativeScene)))
-      : undefined
+  const thinking = createMemo(() => {
+    const syntax = theme().block.syntax
+    if (props.commit.kind !== "reasoning" || !syntax) return undefined
+    return make(thinkingSyntax(theme(), renderer.nativeScene))
+  })
   const syntax = () =>
-    thinking?.() ?? theme().block.syntax ?? (fallback ??= make(entrySyntax(THEME_DARK, renderer.nativeScene)))
+    thinking() ?? theme().block.syntax ?? (fallback ??= make(entrySyntax(THEME_DARK, renderer.nativeScene)))
   onCleanup(() => {
     if (own.length === 0) return
     // Solid defers removed-node destruction; release borrowers before their styles.
