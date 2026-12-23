@@ -683,3 +683,29 @@ test("full screen: ctrl+o opens the last entry of a new session, also after one 
     app.renderer.destroy()
   }
 })
+
+test("the line under a turn waits for what the turn left in the background", async () => {
+  const app = await setup()
+  try {
+    const waits = [{ id: "a", text: "gh pr checks 17 --watch", started: Date.now() }]
+    app.footer.event({ type: "turn.send" })
+    app.footer.event({ type: "stream.waiting", waits })
+    await Bun.sleep(0)
+    app.footer.event({ type: "turn.duration", started: Date.now() - 60_000 })
+    app.footer.event({ type: "turn.idle" })
+    const reply = (text: string): StreamCommit => ({ kind: "assistant", text, phase: "progress", source: "assistant" })
+    app.footer.append(reply("still waiting"))
+    // OpenCode wakes the agent, which answers and is done.
+    app.footer.event({ type: "stream.waiting", waits: [] })
+    await Bun.sleep(0)
+    app.footer.event({ type: "stream.patch", patch: { phase: "running" } })
+    app.footer.append({ ...reply("all passed"), messageID: "msg_2" })
+    app.footer.event({ type: "stream.patch", patch: { phase: "idle" } })
+    const text = await screen(app)
+    expect(text.match(/1m 0s/g)).toHaveLength(1)
+    expect(text.indexOf("1m 0s")).toBeGreaterThan(text.indexOf("all passed"))
+  } finally {
+    app.footer.destroy()
+    app.renderer.destroy()
+  }
+})

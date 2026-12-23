@@ -240,7 +240,7 @@ export async function runPromptQueue(input: QueueInput): Promise<void> {
               emit(
                 {
                   type: "turn.duration",
-                  duration,
+                  started: start,
                 },
                 {
                   duration,

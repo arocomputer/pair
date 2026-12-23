@@ -207,11 +207,12 @@ export function itemText(item: Item): string {
   const body = item.body()
   if (body.type === "none") return ""
   if (body.type === "activity") {
-    const { commands, looks, thought } = body.activity
+    const { commands, looks, thought, waits } = body.activity
     return [
       thought?.text,
       ...looks.flatMap((look) => ("input" in look.state ? Object.values(look.state.input).map(String) : [])),
       ...commands.flatMap((command) => [command.command, command.output]),
+      ...(waits ?? []).map((wait) => wait.text),
     ]
       .filter(Boolean)
       .join("\n")

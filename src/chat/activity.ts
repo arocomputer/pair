@@ -7,7 +7,7 @@ import { exploredTitle, failedExit, plainRows, toolBody, trimRows } from "./step
 import { normalizeTool, text, toolOutputText } from "./tool"
 import { toolDisplayContent } from "../base/tool"
 import type { SessionMessageAssistantTool } from "@opencode/client/promise"
-import type { Activity, CommandRun } from "./types"
+import type { Activity, CommandRun, Wait } from "./types"
 
 /** How long a command runs before it gets rows of its own. */
 export const LONG = 5_000
@@ -21,7 +21,7 @@ export type Span = { text: string; tone: Tone; bold?: boolean }
 /** One row, as wide as its text, or a block of text that wraps when `wrap`. */
 export type Row = {
   // `thinking` pulses in the agent's colour and `running` in the colour of text. The others are still.
-  mark?: "thinking" | "running" | "done" | "failed"
+  mark?: "thinking" | "running" | "waiting" | "done" | "failed"
   indent: number
   // The line that ties a command's rows to the first one: a bend, a bend with more below, or the line passing by.
   arm?: "last" | "next" | "pass"
@@ -91,7 +91,55 @@ export function activityRows(
   activity: Activity,
   options: { width: number; now: number; open?: boolean; expand?: string },
 ): Row[] {
+  if (activity.waits?.length) return waitRows(activity.waits, options)
   return activity.commands.length > 0 ? commandRows(activity, options) : thoughtRows(activity, options)
+}
+
+/** What the agent waits for, or waited for: one thing in a row of its own, more as a list. */
+function waitRows(waits: Wait[], { width, now }: Parameters<typeof activityRows>[1]): Row[] {
+  const took = (wait: Wait) => seconds((wait.ended ?? now) - wait.started)
+  const cut = (text: string, rest: number) => Locale.truncateWidth(text, Math.max(8, width - rest))
+  const first = waits[0]!
+  if (waits.length > 1)
+    return [
+      { mark: "waiting", indent: 0, spans: [muted("Waiting · "), strong(took(first))] },
+      ...waits.map((wait, index): Row => {
+        const time = took(wait)
+        return {
+          indent: 2,
+          arm: index === waits.length - 1 ? "last" : "next",
+          spans: [{ text: cut(wait.text, 6 + time.length), tone: "text" }, strong(`  ${time}`)],
+        }
+      }),
+    ]
+  const time = took(first)
+  if (first.ended === undefined)
+    return [
+      {
+        mark: "waiting",
+        indent: 0,
+        spans: [
+          muted("Waiting for "),
+          { text: cut(first.text, 17 + time.length), tone: "text" },
+          muted(" · "),
+          strong(time),
+        ],
+      },
+    ]
+  const failed = first.failed ? `  ${first.failed}` : ""
+  return [
+    {
+      mark: failed ? "failed" : "done",
+      indent: 0,
+      spans: [
+        muted("Waited "),
+        strong(time),
+        muted(" for "),
+        { text: cut(first.text, 14 + time.length + failed.length), tone: "text" },
+        ...(failed ? [{ text: failed, tone: "error" as const }] : []),
+      ],
+    },
+  ]
 }
 
 function lowered(value: string) {
