@@ -4,7 +4,7 @@
 
 ## Verification
 
-- `./x check` —
+- `./x check`
 <!-- Add ./x demo and a screenshot or short recording when something visible changes. -->
 
 ## Limitations

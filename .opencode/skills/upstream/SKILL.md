@@ -36,4 +36,4 @@ For reading OpenCode, prefer a local checkout when one is configured or present:
 
 ## Update the boundary
 
-After the change is in, update the commit boundary and the command in `UPSTREAM.md` to the OpenCode commit you read up to. Keep every `@opencode/*` package on one version, and keep the `overrides` in `package.json` only while `./x audit` needs them (`test/dependencies.test.ts` checks the package versions). Never edit the pinned skill copies in `.agents/`.
+After the change is in, update the commit boundary and the command in `UPSTREAM.md` to the OpenCode commit you read up to. Keep every `@opencode/*` package on one version, and keep the `overrides` in `package.json` only while `./x audit` needs them (`test/dependencies.test.ts` checks the package versions).

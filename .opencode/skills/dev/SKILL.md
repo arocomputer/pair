@@ -1,6 +1,6 @@
 ---
 name: dev
-description: Use when interactively running, debugging or verifying Mini in this repository — starting the checkout with `./x run`, using `./x demo`, connecting to or starting OpenCode's server, tracing a session, or checking a UI change in a terminal.
+description: "Use when interactively running, debugging or verifying Mini in this repository: starting the checkout with `./x run`, using `./x demo`, connecting to or starting OpenCode's server, tracing a session, or checking a UI change in a terminal."
 ---
 
 # Working on Mini

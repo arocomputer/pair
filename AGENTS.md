@@ -104,7 +104,8 @@ they do.
 
 ## Skills
 
-Mini's own workflows live in `.opencode/skills/`. OpenCode offers each to the model when its description matches.
+Mini's own workflows live in `.opencode/skills/`. OpenCode offers each to the model when its description matches, except the
+three prose skills, which are explicit-only (`disable-model-invocation: true`) and run when asked.
 
 | Skill                                               | Use                                                                     |
 | --------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -114,15 +115,9 @@ Mini's own workflows live in `.opencode/skills/`. OpenCode offers each to the mo
 | [ui](.opencode/skills/ui/SKILL.md)                   | Drawing Mini's terminal interface, layout, themes and both render paths  |
 | [upstream](.opencode/skills/upstream/SKILL.md)       | Bringing a change over from OpenCode and updating `UPSTREAM.md`          |
 | [pr](.opencode/skills/pr/SKILL.md)                   | Preparing, opening or editing a pull request                            |
-
-The prose skills in `.agents/skills/` are copies pinned in `.agents/skills.json`, so do not edit them here. Run them
-explicitly; they are not offered to the model.
-
-| Skill                                          | Use                                                                       |
-| ---------------------------------------------- | ------------------------------------------------------------------------- |
-| [decomment](.agents/skills/decomment/SKILL.md) | Before review, to trim the diff's comments and check the code behind them |
-| [writing](.agents/skills/writing/SKILL.md)     | To write or rewrite prose: release notes, READMEs, guides                 |
-| [unslop](.agents/skills/unslop/SKILL.md)       | To cut AI tells from any writing                                          |
+| [writing](.opencode/skills/writing/SKILL.md)         | Writing or rewriting prose: docs, changelog, pull requests, issues       |
+| [unslop](.opencode/skills/unslop/SKILL.md)           | Editing prose to remove AI tells                                        |
+| [decomment](.opencode/skills/decomment/SKILL.md)     | Removing needless comments and fixing what they hid                     |
 
 ## Decomment
 

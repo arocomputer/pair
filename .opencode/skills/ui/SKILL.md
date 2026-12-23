@@ -1,6 +1,6 @@
 ---
 name: ui
-description: Use when changing or reviewing how Mini looks or behaves in the terminal: a transcript entry, footer, prompt, menu, dialog, diff, spinner, theme colour, width, resize, full screen, printed output or monochrome rendering.
+description: "Use when changing or reviewing how Mini looks or behaves in the terminal: a transcript entry, footer, prompt, menu, dialog, diff, spinner, theme colour, width, resize, full screen, printed output or monochrome rendering."
 ---
 
 # Mini's interface
