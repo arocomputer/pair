@@ -8,6 +8,7 @@ import { text } from "node:stream/consumers"
 import { createHost, NO_TERMINAL, withStdin } from "./host"
 import { parseModelRef, resolveSessionTarget } from "./target"
 import { sessionEnvironment } from "./env"
+import { fail } from "./fail"
 
 export type Options = {
   server: {
@@ -26,6 +27,7 @@ export type Options = {
   config?: StartInput["config"]
   updater?: StartInput["updater"]
   restored?: StartInput["restored"]
+  warning?: StartInput["warning"]
   paths: { home: string; state: string; log: string }
 }
 
@@ -125,6 +127,7 @@ export async function openSession(input: Options) {
         config: input.config,
         updater: input.updater,
         restored: input.restored,
+        warning: input.warning,
       })
     })
   } catch (error) {
@@ -181,7 +184,7 @@ export async function resolveWithReconnect<A>(input: {
 }
 
 export function requireTerminal() {
-  if (!process.stdout.isTTY) fail("mini requires a TTY stdout")
+  if (!process.stdout.isTTY) fail("Mini needs a terminal to draw in, and its output goes somewhere else")
 }
 
 /** @internal Exported for testing. */
@@ -205,9 +208,4 @@ function parseModel(value?: string) {
   } catch {
     throw new InputError("--model must use the format provider/model[#variant]")
   }
-}
-
-function fail(message: string): never {
-  process.stderr.write(`\x1b[91m\x1b[1mError: \x1b[0m${message}\n`)
-  process.exit(1)
 }

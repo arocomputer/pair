@@ -629,4 +629,57 @@ describe("run interactive runtime", () => {
     expect(catalogs.command).toHaveBeenCalledWith(query, { signal: expect.any(AbortSignal) })
     expect(fileFind).toHaveBeenCalledWith({ query: "index", type: "file", ...query })
   })
+
+  test("a warning is printed once the session is open, below what is restored", async () => {
+    const sdk = OpenCode.make({ baseUrl: "https://opencode.test" })
+    stubCatalogLists(sdk)
+    const ui = footerFixture()
+    const say = (text: string) => ({ kind: "system", source: "system", phase: "final", text }) as const
+    await startMini(
+      {
+        host: host(),
+        sdk,
+        directory: "/tmp",
+        target: async () => ({
+          sessionID: "ses-old",
+          location: { directory: "/tmp", project: { id: "pro-1", directory: "/tmp", canonical: "/tmp" } },
+          agent: "build",
+          model: undefined,
+          variant: undefined,
+          resume: false,
+        }),
+        agent: "build",
+        model: undefined,
+        variant: undefined,
+        miniConfig: testConfig(),
+        warning: "ignored",
+      },
+      {
+        createLifecycle: async () => ({
+          footer: ui.api,
+          setTitle: () => {},
+          clearChat: () => Promise.resolve(),
+          close: () => Promise.resolve(),
+        }),
+        streamTransport: Promise.resolve({
+          createTransport: async (input) => {
+            input.footer.append(say("restored"))
+            setTimeout(() => input.footer.close(), 0)
+            return {
+              runPromptTurn: async () => {},
+              admitPromptTurn: async () => {},
+              compact: async () => {},
+              waitForIdle: async () => {},
+              interruptActiveTurn: async () => {},
+              selectSubagent: () => {},
+              replayOnResize: async () => false,
+              close: async () => {},
+            }
+          },
+          formatUnknownError: (error: unknown) => String(error),
+        }),
+      },
+    )
+    expect(ui.commits.map((commit) => commit.text)).toEqual(["restored", "ignored"])
+  })
 })

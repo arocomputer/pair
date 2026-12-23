@@ -3,7 +3,7 @@
 import { Global } from "@opencode/util/global"
 import { parseArgs } from "node:util"
 import { openConfig } from "./cli/config"
-import { errorMessage } from "./base/error"
+import { fail } from "./cli/fail"
 import { openSession, requireTerminal } from "./cli/open"
 import { connect } from "./cli/server"
 import { createUpdater } from "./cli/update"
@@ -58,7 +58,8 @@ async function main() {
 
   const paths = { ...Global.Path, config: process.env.OPENCODE_CONFIG_DIR ?? Global.Path.config }
   const config = openConfig(paths)
-  const settings = resolve(await config.get(), { terminalSuspend: process.platform !== "win32" })
+  const { info, ignored } = await config.get()
+  const settings = resolve(info, { terminalSuspend: process.platform !== "win32" })
   // Loads the interface while the server answers. `openSession` waits for it, and reports it if it fails.
   void import("./runtime/runtime").catch(() => {})
   const server = await connect({ url: values.server, standalone: values.standalone })
@@ -71,6 +72,8 @@ async function main() {
         draft: handoff.draft,
         notice: handoff.from === VERSION ? undefined : `updated to Mini ${VERSION}`,
       },
+      warning:
+        ignored.length > 0 ? `Ignored in cli.json, as Mini doesn't know the value: ${ignored.join(", ")}` : undefined,
       continue: values.continue,
       session: values.session,
       fork: values.fork,
@@ -105,10 +108,4 @@ async function main() {
 // The terminal closed. OpenTUI handles this signal by cleaning up without exiting, which left Mini running unseen.
 process.once("SIGHUP", () => process.exit(129))
 
-await main().then(
-  () => process.exit(),
-  (error) => {
-    process.stderr.write(`mini: ${errorMessage(error)}\n`)
-    process.exit(1)
-  },
-)
+await main().then(() => process.exit(), fail)

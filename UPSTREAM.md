@@ -22,10 +22,10 @@ Ported later, from `97df9afd65eb2dce85f3ebb666d13addb7cf764b`:
 | `src/chat/copy.ts`            | `packages/tui/src/routes/session/index.tsx` (`messages.copy`)   |
 
 Since then Mini has its own names, and the code it never ran is gone. Their patches no longer apply, so read what changed
-and bring over what Mini needs by hand:
+and bring over what Mini needs by hand. Their changes up to `fc932c8cc17b4fe9120c5d5fa2b24de9ec6b6f06` have been read, so start there:
 
 ```sh
-git -C ../opencode diff 2734b242417684675af2cfb7a8731ea4f1fcd151 origin/dev -- packages/tui/src/mini
+git -C ../opencode diff fc932c8cc17b4fe9120c5d5fa2b24de9ec6b6f06 origin/dev -- packages/tui/src/{mini,config}
 ```
 
 Finding a file or name from there:
@@ -41,7 +41,7 @@ Finding a file or name from there:
 - Files lost their dashes, `-v2` and `.shared`.
 - Names lost `Run`, `Mini` and `Tui`: `RunPrompt` is `Prompt`, `RunFooterMenu` is `Menu`.
 
-After bringing changes over, update the commits above. Keep the `@opencode/*` packages on one version.
+After bringing changes over, update the commits above, also in that command. Keep the `@opencode/*` packages on one version.
 
 `overrides` in `package.json` holds fixed versions of packages that `@opencode/util` pulls in. Mini never loads them; they
 are there so `./x audit` passes. Drop each one once OpenCode's own version is fixed.

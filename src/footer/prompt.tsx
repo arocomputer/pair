@@ -467,52 +467,49 @@ export function createPromptState(input: PromptInput): PromptState {
     }))
   })
   const [fileResults] = createResource(
-    query,
-    async (value) => {
-      if (!visible() || mode() !== "mention") {
-        return []
+    () => parseFileLineRange(query()).base,
+    async (base) => (mode() === "mention" ? input.findFiles(base) : []),
+    { initialValue: [] as string[] },
+  )
+  // With the lines that are typed now, not those from when the lookup began.
+  const fileOptions = createMemo(() => {
+    const { lineRange } = parseFileLineRange(query())
+    return fileResults().map((item): Auto => {
+      const url = pathToFileURL(path.resolve(input.directory(), item))
+      let filename = item
+      if (lineRange && !item.endsWith("/")) {
+        filename = `${item}#${lineRange.startLine}${lineRange.endLine === undefined ? "-" : lineRange.endLine !== lineRange.startLine ? `-${lineRange.endLine}` : ""}`
+        url.searchParams.set("start", String(lineRange.startLine))
+        if (lineRange.endLine !== undefined) {
+          url.searchParams.set("end", String(lineRange.endLine))
+        }
       }
 
-      const next = parseFileLineRange(value)
-      const list = await input.findFiles(next.base)
-      return list.map((item): Auto => {
-        const url = pathToFileURL(path.resolve(input.directory(), item))
-        let filename = item
-        if (next.lineRange && !item.endsWith("/")) {
-          filename = `${item}#${next.lineRange.startLine}${next.lineRange.endLine === undefined ? "-" : next.lineRange.endLine !== next.lineRange.startLine ? `-${next.lineRange.endLine}` : ""}`
-          url.searchParams.set("start", String(next.lineRange.startLine))
-          if (next.lineRange.endLine !== undefined) {
-            url.searchParams.set("end", String(next.lineRange.endLine))
-          }
-        }
-
-        return {
-          kind: "mention",
-          display: "@" + filename,
-          value: filename,
-          directory: item.endsWith("/"),
-          part: {
+      return {
+        kind: "mention",
+        display: "@" + filename,
+        value: filename,
+        directory: item.endsWith("/"),
+        part: {
+          type: "file",
+          mime: item.endsWith("/") ? "application/x-directory" : "text/plain",
+          filename,
+          url: url.href,
+          source: {
             type: "file",
-            mime: item.endsWith("/") ? "application/x-directory" : "text/plain",
-            filename,
-            url: url.href,
-            source: {
-              type: "file",
-              path: item,
-              text: {
-                start: 0,
-                end: 0,
-                value: "",
-              },
+            path: item,
+            text: {
+              start: 0,
+              end: 0,
+              value: "",
             },
           },
-        }
-      })
-    },
-    { initialValue: [] as Auto[] },
-  )
+        },
+      }
+    })
+  })
   const files = createMemo(() =>
-    fileResults().map((item) => {
+    fileOptions().map((item) => {
       const parts = item.value.split("/")
       const paths = parts
         .slice(0, item.directory ? -1 : undefined)
@@ -1045,6 +1042,9 @@ export function createPromptState(input: PromptInput): PromptState {
   }
 
   const select = (item?: PromptOption, delivery: Delivery = "steer") => {
+    // The text field reports a key a moment after it was typed, so the last one may not be in the query yet.
+    refresh()
+    if (!visible()) return
     const next = item ?? options()[menu.selected()]
     if (!next || !area || area.isDestroyed) {
       return

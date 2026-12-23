@@ -170,6 +170,7 @@ async function renderFooter(
     state?: Partial<FooterState>
     onCycle?: () => void
     onSubmit?: (prompt: Prompt) => boolean | Promise<boolean>
+    findFiles?: (query: string) => Promise<string[]>
     clipboard?: Pick<ClipboardService, "read">
     history?: Prompt[]
     view?: FooterView
@@ -198,7 +199,7 @@ async function renderFooter(
         <FooterLayout
           fullscreen
           directory={() => "/tmp"}
-          findFiles={async () => []}
+          findFiles={input.findFiles ?? (async () => [])}
           agents={() => input.agents ?? []}
           references={() => []}
           commands={() => input.commands ?? []}
@@ -1410,6 +1411,25 @@ test("undo appends a pending prompt to the draft", async () => {
     await app.renderOnce()
     expect(submitted).toMatchObject([{ text: "existing draft\n\nlook at main.ts" }])
     expect(submitted[0].messageID).toBeUndefined()
+  } finally {
+    app.cleanup()
+  }
+})
+
+test("a file is mentioned with the line range that is typed, also while the lookup for it runs", async () => {
+  let pending = false
+  const app = await renderFooter({
+    findFiles: () => (pending ? new Promise<string[]>(() => {}) : Promise.resolve(["notes.txt"])),
+  })
+  try {
+    await app.renderOnce()
+    await app.mockInput.typeText("explain @notes.txt#1")
+    await app.waitForFrame((frame) => frame.includes("@notes.txt#1"))
+    pending = true
+    app.mockInput.pressKey("2")
+    app.mockInput.pressTab()
+    await app.renderOnce()
+    expect(app.renderer.currentFocusedEditor?.plainText).toBe("explain @notes.txt#12 ")
   } finally {
     app.cleanup()
   }

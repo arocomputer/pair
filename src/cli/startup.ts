@@ -15,7 +15,7 @@ export const readVersion = (output: string) => output.match(/\d+\.\d+\.\d+\S*/)?
 /** Mini speaks the API that OpenCode 2 introduced. An older `opencode` would start a server Mini can't use. */
 export function requireVersion(version = installedVersion()) {
   if (version && Number(version.split(".")[0]) < 2)
-    throw new Error(`Mini needs OpenCode 2 or newer, and you have ${version}. Install the new one with: ${INSTALL}`)
+    throw new Error(`Mini needs OpenCode 2 or newer, and you have ${version}\nInstall the new one with: ${INSTALL}`)
 }
 
 /** Makes sure `opencode` can be run, offering OpenCode's own installer when it can't. */
@@ -24,9 +24,9 @@ export async function requireOpenCode() {
   // The installer puts it here, and this shell may not have the folder on its PATH yet.
   const folder = path.join(homedir(), ".opencode", "bin")
   if (!Bun.which("opencode", { PATH: folder }) && !(await install()))
-    throw new Error(`Mini needs OpenCode. Install it with: ${INSTALL}`)
+    throw new Error(`Mini needs OpenCode\nInstall it with: ${INSTALL}`)
   process.env.PATH = [folder, process.env.PATH].filter(Boolean).join(path.delimiter)
-  if (!Bun.which("opencode", { PATH: folder })) throw new Error(`OpenCode wasn't installed. Try: ${INSTALL}`)
+  if (!Bun.which("opencode", { PATH: folder })) throw new Error(`OpenCode wasn't installed\nTry: ${INSTALL}`)
 }
 
 // The same kind of question OpenCode's own commands ask.
