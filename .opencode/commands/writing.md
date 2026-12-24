@@ -1,10 +1,10 @@
 ---
-name: writing
-description: "Use when writing or rewriting Mini's prose: a README or guide, changelog entry, release note, pull request description, issue, or interface message."
-disable-model-invocation: true
+description: "Write or rewrite Mini's prose: docs, changelog, pull requests, issues, release notes or interface text"
 ---
 
-# Writing for Mini
+Target: $ARGUMENTS
+
+If no target is given, use the prose in the current change against `origin/dev`, including working tree files.
 
 Write to one reader, the way you would say it to them. Keep every fact. Leave the reader with what changed and what to do.
 
@@ -64,7 +64,7 @@ Then check the shape:
 - Use hype words such as blazing, seamless, powerful, effortless, revolutionary, supercharge or game-changing.
 - Add emoji unless the file already uses them.
 - Break a file's format, rename a setting or command, or change a quoted string.
-- Leave AI tells in the result: filler, formulaic openers, "not just X but Y", forced triads, buzzwords or chatbot closings. The `unslop` skill has a full editing pass if you want one.
+- Leave AI tells in the result: filler, formulaic openers, "not just X but Y", forced triads, buzzwords or chatbot closings. The `/unslop` command has a full editing pass if you want one.
 - Claim a check passed when it did not run.
 
 ## Finish
