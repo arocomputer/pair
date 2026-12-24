@@ -1,10 +1,10 @@
 ---
-name: unslop
-description: "Use when editing prose to remove AI tells and make it read like a person wrote it: docs, READMEs, changelog entries, release notes, pull requests, issues or interface copy."
-disable-model-invocation: true
+description: "Edit prose to remove AI tells and make it read like a person wrote it"
 ---
 
-# Unslop
+Target: $ARGUMENTS
+
+If no target is given, use the changed prose in the diff against `origin/dev`, including the working tree.
 
 Edit prose to remove the patterns below. Preserve meaning, facts, links, commands, identifiers and the file's format. Leave code alone. Run this as a final pass over the text, not as a reason to rewrite the subject.
 

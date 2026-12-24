@@ -104,8 +104,7 @@ they do.
 
 ## Skills
 
-Mini's own workflows live in `.opencode/skills/`. OpenCode offers each to the model when its description matches, except the
-three prose skills, which are explicit-only (`disable-model-invocation: true`) and run when asked.
+Mini's own workflows live in `.opencode/skills/`. OpenCode offers each to the model when its description matches.
 
 | Skill                                               | Use                                                                     |
 | --------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -115,13 +114,13 @@ three prose skills, which are explicit-only (`disable-model-invocation: true`) a
 | [ui](.opencode/skills/ui/SKILL.md)                   | Drawing Mini's terminal interface, layout, themes and both render paths  |
 | [upstream](.opencode/skills/upstream/SKILL.md)       | Bringing a change over from OpenCode and updating `UPSTREAM.md`          |
 | [pr](.opencode/skills/pr/SKILL.md)                   | Preparing, opening or editing a pull request                            |
-| [writing](.opencode/skills/writing/SKILL.md)         | Writing or rewriting prose: docs, changelog, pull requests, issues       |
-| [unslop](.opencode/skills/unslop/SKILL.md)           | Editing prose to remove AI tells                                        |
-| [decomment](.opencode/skills/decomment/SKILL.md)     | Removing needless comments and fixing what they hid                     |
+
+Commands live in `.opencode/commands/`. They are explicit and take `$ARGUMENTS`: `/check`, `/demo`,
+`/review`, `/learn`, `/upstream`, `/writing`, `/unslop` and `/decomment`.
 
 ## Decomment
 
-What the `decomment` skill needs to know about this repository.
+What the `/decomment` command needs to know about this repository.
 
 - **What we can't change:** OpenCode's server, its API and `cli.json`, OpenTUI, SolidJS, Bun, and the terminals people use.
 - **Checks:** `./x check`.
