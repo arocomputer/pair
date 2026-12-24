@@ -1,4 +1,4 @@
-// The rules the layout keeps: layers, names, opening comments and links. `src/README.md` explains them.
+// The rules the layout keeps: layers, names, opening comments, links and agent files. `src/README.md` explains them.
 import { expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
@@ -89,4 +89,18 @@ test("every link between the Markdown files points at a file", () => {
         .map((match) => `${page}: ${match[1]}`),
     )
   expect(broken).toEqual([])
+})
+
+test("skills and commands name their front matter", () => {
+  const skills = tracked.filter((file) => /^\.opencode\/skills\/[^/]+\/SKILL\.md$/.test(file))
+  expect(skills).not.toEqual([])
+  for (const file of skills) {
+    const text = read(file)
+    const folder = file.split("/")[2]
+    expect(/^name: (.+)$/m.exec(text)?.[1]).toBe(folder)
+    expect(text).toMatch(/^description: .+$/m)
+  }
+  const commands = tracked.filter((file) => /^\.opencode\/commands\/[^/]+\.md$/.test(file))
+  expect(commands).not.toEqual([])
+  for (const file of commands) expect(read(file)).toMatch(/^description: .+$/m)
 })
