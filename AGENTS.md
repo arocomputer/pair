@@ -19,7 +19,7 @@ A terminal interface for OpenCode. Mini is a client: models, tools, sessions, hi
   `transcript`, `stream`, `footer`, `runtime`, `cli`. A file imports from its own layer and the layers before it.
   [The source map](src/README.md) says what each holds; start reading at `src/runtime/runtime.ts`.
 - `test/` mirrors `src/`, with shared helpers in `test/fixture/`. [`test/rules.test.ts`](test/rules.test.ts) checks the
-  layer imports, file names, opening comments and Markdown links.
+  layer imports, file names, opening comments, Markdown links, and skill and command frontmatter.
 - `docs/` has the user guides. `UPSTREAM.md` maps Mini to OpenCode. `.opencode/` holds Mini's skills and commands.
 - `.opencode/opencode.jsonc` adds two references: `opencode` for OpenCode's upstream source and `opencode-logs` for the server logs on this machine. Read only the files a task needs.
 - `.github/operations.md` covers releases and repository settings; `.github/rulesets/` holds the branch rules.
